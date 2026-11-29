@@ -47,9 +47,22 @@ function rememberAdmin(userId: string | null) {
   } catch { /* storage blocked - the check simply waits for the database */ }
 }
 
+/**
+ * Already confirmed in this tab: moving between admin pages (calendar, kartoni,
+ * upiti) then draws the page at once instead of the login spinner. Only set in
+ * the browser, so a first load still renders the same as the server did.
+ */
+let confirmedInTab = false;
+
 export function useAdminAuth(panel: AdminPanel = "admin") {
   /** null = still checking the saved session. */
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [authenticated, setAuthenticated] = useState<boolean | null>(() =>
+    panel === "admin" && confirmedInTab ? true : null,
+  );
+
+  useEffect(() => {
+    if (panel === "admin" && authenticated !== null) confirmedInTab = authenticated;
+  }, [panel, authenticated]);
 
   useEffect(() => {
     let active = true;

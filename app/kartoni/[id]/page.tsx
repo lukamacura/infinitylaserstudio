@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, NotebookPen, RefreshCw } from "lucide-react";
@@ -13,9 +13,38 @@ import { useAdminAuth } from "@/lib/adminAuth";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import {
-  EMPTY_CATALOG, SINGLE_LASERS, fetchKarton, fetchRegionCatalog, fetchStudioLasers, kartonActions,
-  type Karton, type RegionCatalog, type StudioLasers,
+  cachedCatalog, cachedKarton, cachedLasers, fetchKarton, fetchRegionCatalog, fetchStudioLasers, kartonActions,
+  rememberKarton, type Karton, type RegionCatalog, type StudioLasers,
 } from "@/lib/kartoni";
+
+/** The same card, whatever order the database listed the cells in. */
+function sameKarton(a: Karton, b: Karton): boolean {
+  const canon = (k: Karton) => JSON.stringify({
+    ...k,
+    rows: k.rows.map((r) => ({ ...r, entries: [...r.entries].sort((x, y) => x.region.localeCompare(y.region)) })),
+  });
+  return canon(a) === canon(b);
+}
+
+/** The shape of a card while it loads - the page doesn't jump when it arrives. */
+function KartonSkeleton() {
+  return (
+    <div className="karton-paper" aria-busy="true" aria-label="Učitavam karton">
+      <div className="karton-band">
+        <span className="karton-band-title">Infinity Laser Studio</span>
+        <span className="karton-band-sub">Karton</span>
+      </div>
+      <div className="px-4 sm:px-6 pt-4 pb-8 space-y-3">
+        <div className="karton-skel h-6 w-24" />
+        <div className="karton-skel h-9 w-2/3" />
+        <div className="karton-skel h-4 w-full" />
+        <div className="karton-skel h-4 w-full" />
+        <div className="karton-skel h-12 w-full" />
+        <div className="karton-skel h-28 w-full !mt-6" />
+      </div>
+    </div>
+  );
+}
 
 export default function KartonPage() {
   const { id } = useParams<{ id: string }>();
@@ -24,22 +53,45 @@ export default function KartonPage() {
   const authenticated = authState === true;
   const { location, setLocation } = useAdminLocation();
 
-  const [karton, setKarton] = useState<Karton | null>(null);
-  const [catalog, setCatalog] = useState<RegionCatalog>(EMPTY_CATALOG);
-  const [lasers, setLasers] = useState<StudioLasers>(SINGLE_LASERS);
-  const [status, setStatus] = useState<"loading" | "ready" | "missing" | "failed">("loading");
+  // A card opened before in this tab (or loaded ahead from the list) is drawn
+  // at once and refreshed in the background (lib/kartoni.ts caches).
+  const [karton, setKarton] = useState<Karton | null>(() => cachedKarton(id));
+  const [catalog, setCatalog] = useState<RegionCatalog>(cachedCatalog);
+  const [lasers, setLasers] = useState<StudioLasers>(cachedLasers);
+  const [status, setStatus] = useState<"loading" | "ready" | "missing" | "failed">(() => (cachedKarton(id) ? "ready" : "loading"));
   /** Bumped when the card is replaced from outside, so its fields start over. */
   const [version, setVersion] = useState(0);
 
-  const load = useCallback(async () => {
-    setStatus("loading");
+  /** The card on screen right now, and whether anything was written on it. */
+  const current = useRef<Karton | null>(karton);
+  const touched = useRef(false);
+  useEffect(() => { current.current = karton; }, [karton]);
+
+  /** `force`: always show what the database says (after a merge, or "try again"). */
+  const load = useCallback(async (force = false) => {
+    if (current.current?.id !== id) {
+      // Another card than the one on screen: start from the cache, if it has it.
+      touched.current = false;
+      const cached = cachedKarton(id);
+      current.current = cached;
+      setKarton(cached);
+      setVersion((v) => v + 1);
+      setStatus(cached ? "ready" : "loading");
+    }
     try {
       const found = await fetchKarton(id);
+      const showing = current.current;
+      if (!force && showing && showing.id === id) {
+        // Never redraw under someone's fingers; keep the cache as the screen is.
+        if (touched.current) { rememberKarton(showing); return; }
+        if (found && sameKarton(found, showing)) return;
+      }
+      current.current = found;
       setKarton(found);
       setVersion((v) => v + 1);
       setStatus(found ? "ready" : "missing");
     } catch {
-      setStatus("failed");
+      if (force || current.current?.id !== id) setStatus("failed");
     }
   }, [id]);
 
@@ -66,11 +118,7 @@ export default function KartonPage() {
           <ArrowLeft size={16} /> Svi kartoni
         </Link>
 
-        {status === "loading" && (
-          <div className="flex justify-center py-24">
-            <div className="w-10 h-10 border-3 border-accent border-t-transparent rounded-full animate-spin" />
-          </div>
-        )}
+        {status === "loading" && <KartonSkeleton />}
 
         {status === "missing" && (
           <div className="text-center py-20">
@@ -86,7 +134,7 @@ export default function KartonPage() {
             <p className="text-sm font-bold font-poppins text-foreground/70">Karton nije učitan. Proverite internet.</p>
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => void load(true)}
               className="inline-flex items-center gap-2 mt-3 min-h-11 px-4 rounded-xl bg-foreground/5 text-sm font-semibold font-poppins cursor-pointer"
             >
               <RefreshCw size={15} /> Pokušaj ponovo
@@ -96,6 +144,8 @@ export default function KartonPage() {
 
         {status === "ready" && karton && (
           <>
+            {/* Once a field is touched, a background refresh no longer redraws the card. */}
+            <div onFocusCapture={() => { touched.current = true; }}>
             <KartonPaper
               key={version}
               karton={karton}
@@ -103,13 +153,21 @@ export default function KartonPage() {
               lasers={lasers}
               location={location}
               actions={kartonActions}
-              update={(change) => setKarton((k) => (k ? change(k) : k))}
+              update={(change) => {
+                touched.current = true;
+                setKarton((k) => {
+                  const next = k ? change(k) : k;
+                  if (next) rememberKarton(next);
+                  return next;
+                });
+              }}
             />
+            </div>
             <KartonDeskActions
               karton={karton}
               actions={kartonActions}
               onGone={() => router.replace("/kartoni")}
-              onMerged={() => void load()}
+              onMerged={() => void load(true)}
             />
           </>
         )}

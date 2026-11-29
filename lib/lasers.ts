@@ -14,6 +14,11 @@ export interface Laser {
   name: string;
   /** First day it takes bookings ("YYYY-MM-DD"); null = always. */
   active_from: string | null;
+  /**
+   * Kartoni: true (or not loaded) = Hz follows the energy (frequencyFor in
+   * lib/kartoni.ts); false = Hz is typed in by hand (Novi). sql/karton_novi_hz.sql
+   */
+  auto_frequency?: boolean;
 }
 
 /**

@@ -4,10 +4,15 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { Check, Plus, Search, X } from "lucide-react";
 import { getLocation, type LocationId } from "@/lib/locations";
-import { laserLabel } from "@/lib/lasers";
 import {
-  fmtCardNumber, fmtDate, plural, type KartonListItem, type KartonTodayItem,
+  fmtCardNumber, fmtDate, plural, prefetchKarton, type KartonListItem, type KartonTodayItem,
 } from "@/lib/kartoni";
+
+/** A finger or pointer on a card's link: its data starts loading before the tap ends. */
+function prefetchProps(id: string) {
+  const start = () => prefetchKarton(id);
+  return { onPointerEnter: start, onTouchStart: start, onFocus: start };
+}
 
 function TodayStatus({ item }: { item: KartonTodayItem }) {
   if (item.regions.length > 0 && item.filled >= item.regions.length) {
@@ -30,12 +35,19 @@ function TodayFolder({ location, items }: { location: LocationId; items: KartonT
           <p className="karton-printed px-1 py-2 !text-[#2B2621]">Danas nema zakazanih termina u ovom studiju.</p>
         )}
         {items.map((item) => (
-          <Link key={`${item.karton_id}:${item.start_time}`} href={`/kartoni/${item.karton_id}`} className="karton-index !pl-3 !pr-3 flex items-center gap-2">
+          <Link
+            key={`${item.karton_id}:${item.start_time}`}
+            href={`/kartoni/${item.karton_id}`}
+            {...prefetchProps(item.karton_id)}
+            className="karton-index !pl-3 !pr-3 flex items-center gap-2"
+          >
             <span className="karton-today-time">{item.start_time?.slice(0, 5) ?? "—"}</span>
             <span className="min-w-0 flex-1">
-              <span className="karton-index-name truncate">{item.name}</span>
-              <span className="karton-index-meta truncate">
-                {item.laser_name && <b className="text-[#2B2621]">{laserLabel({ name: item.laser_name })} · </b>}
+              <span className="karton-index-name">{item.name}</span>
+              <span className="karton-index-meta">
+                {item.laser_name && (
+                  <span className="karton-laser-tag mr-1.5 align-[1px]" data-laser={item.laser}>{item.laser_name}</span>
+                )}
                 {item.regions.join(", ") || "bez regija"}
               </span>
             </span>
@@ -155,7 +167,11 @@ export default function KartonDrawer({
           return (
             <Fragment key={item.karton_id}>
               {newLetter && <div className={i === 0 ? "" : "pt-5"}><span className="karton-letter">{letter}</span></div>}
-              <Link href={`/kartoni/${item.karton_id}`} className={`karton-index block ${newLetter ? "" : "mt-1"}`}>
+              <Link
+                href={`/kartoni/${item.karton_id}`}
+                {...prefetchProps(item.karton_id)}
+                className={`karton-index block ${newLetter ? "" : "mt-1"}`}
+              >
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="karton-index-name min-w-0">{item.name}</span>
                   <span className="karton-index-no">Nº {fmtCardNumber(item.number)}</span>

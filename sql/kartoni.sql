@@ -182,6 +182,8 @@ returns smallint language sql immutable parallel safe set search_path to '' as $
   select case when p_energy is null then null when p_energy < 15 then 10 else 7 end::smallint;
 $$;
 
+-- Superseded by sql/karton_novi_hz.sql: the rule applies only on a laser with
+-- auto_frequency (on Novi the Hz is typed).
 create or replace function public.karton_entries_before()
 returns trigger language plpgsql set search_path to '' as $$
 begin

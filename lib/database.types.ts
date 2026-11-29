@@ -328,6 +328,8 @@ export type Database = {
         }
         Insert: {
           energy_j?: number | null
+          /** Kept only on a laser without auto_frequency (Novi); elsewhere the trigger sets it. */
+          frequency_hz?: number | null
           planned?: boolean
           region: string
           row_id: string
@@ -335,6 +337,7 @@ export type Database = {
         }
         Update: {
           energy_j?: number | null
+          frequency_hz?: number | null
           planned?: boolean
           region?: string
           row_id?: string
@@ -434,18 +437,21 @@ export type Database = {
           laser: number
           name: string
           active_from: string | null
+          auto_frequency: boolean
         }
         Insert: {
           location: string
           laser: number
           name: string
           active_from?: string | null
+          auto_frequency?: boolean
         }
         Update: {
           location?: string
           laser?: number
           name?: string
           active_from?: string | null
+          auto_frequency?: boolean
         }
         Relationships: []
       }
@@ -637,7 +643,7 @@ export type Database = {
         Args: { p_location: string }
         Returns: {
           karton_id: string; number: number; name: string; start_time: string | null; regions: string[]; filled: number
-          laser_name: string | null
+          laser: number; laser_name: string | null
         }[]
       }
       karton_create: {

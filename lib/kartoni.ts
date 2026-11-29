@@ -65,6 +65,7 @@ export type KartonTodayItem = {
   start_time: string | null;
   regions: string[];
   filled: number;
+  laser: number;
   /** "Stari", "Novi" - only where the studio has more than one laser. */
   laser_name: string | null;
 };
@@ -84,6 +85,17 @@ export const MAX_ENERGY_J = 100;
 /** Below 15 J: 10 Hz, from 15 J up: 7 Hz. Mirrored in karton_frequency, which has the last word. */
 export function frequencyFor(energy: number): number {
   return energy < FREQUENCY_LIMIT_J ? 10 : 7;
+}
+
+export const MAX_HZ = 99;
+
+/** A typed frequency (Novi laser): a whole number 1-99, nothing, or something that can't be saved. */
+export function parseHz(text: string): number | null | "invalid" {
+  const clean = text.trim();
+  if (clean === "") return null;
+  if (!/^\d{1,2}$/.test(clean)) return "invalid";
+  const value = Number(clean);
+  return value >= 1 && value <= MAX_HZ ? value : "invalid";
 }
 
 /** What was typed into a cell: a number, nothing, or something that can't be saved. */
@@ -195,12 +207,25 @@ export const SINGLE_LASERS: StudioLasers = Object.fromEntries(
   LOCATIONS.map((l) => [l.id, SINGLE_LASER]),
 ) as StudioLasers;
 
-/** "Stari laser" for a row - null where the studio has only one, so there is nothing to tell apart. */
-export function rowLaserLabel(lasers: StudioLasers, location: LocationId, laser: number): string | null {
+/** A row's laser - null where the studio has only one, so there is nothing to tell apart. */
+export function rowLaser(lasers: StudioLasers, location: LocationId, laser: number): Laser | null {
   const list = lasers[location] ?? SINGLE_LASER;
   if (list.length < 2) return null;
-  const found = list.find((l) => l.laser === laser);
-  return found ? laserLabel(found) : `Laser ${laser}`;
+  return list.find((l) => l.laser === laser) ?? { laser, name: `Laser ${laser}`, active_from: null };
+}
+
+/** "Stari laser" for a row - null where the studio has only one. */
+export function rowLaserLabel(lasers: StudioLasers, location: LocationId, laser: number): string | null {
+  const found = rowLaser(lasers, location, laser);
+  return found ? laserLabel(found) : null;
+}
+
+/**
+ * On this laser J and Hz are both typed in (Novi); elsewhere Hz follows the
+ * energy. Mirrored in karton_entries_before, which has the last word.
+ */
+export function isManualHz(lasers: StudioLasers, location: LocationId, laser: number): boolean {
+  return (lasers[location] ?? SINGLE_LASER).find((l) => l.laser === laser)?.auto_frequency === false;
 }
 
 /** A refusal the staff can act on; its message is shown as it is. */
@@ -220,7 +245,67 @@ export async function searchKartoni(query: string, offset = 0): Promise<KartonLi
 export async function fetchKartoniToday(location: LocationId): Promise<KartonTodayItem[]> {
   const { data, error } = await supabase.rpc("karton_today", { p_location: location });
   if (error) throw error;
-  return (data ?? []) as KartonTodayItem[];
+  const items = (data ?? []) as KartonTodayItem[];
+  todayCache.set(location, items);
+  return items;
+}
+
+// ── Caches: what was already loaded opens at once ────────────────────────────
+//
+// The price list's regions and the lasers hardly ever change: they are kept in
+// localStorage and refreshed in the background. Cards and lists hold health
+// notes, so they stay in memory only - they live while the tab does, which is
+// enough to make going back and forth between the list and a card instant.
+
+const STATIC_KEY = "ils-kartoni-static-v1";
+
+type StaticCache = { catalog?: RegionCatalog; lasers?: StudioLasers };
+
+function readStatic(): StaticCache {
+  if (typeof window === "undefined") return {};
+  try { return JSON.parse(localStorage.getItem(STATIC_KEY) ?? "{}") as StaticCache; } catch { return {}; }
+}
+
+const staticCache: StaticCache = readStatic();
+
+function writeStatic(patch: StaticCache) {
+  Object.assign(staticCache, patch);
+  try { localStorage.setItem(STATIC_KEY, JSON.stringify(staticCache)); } catch { /* storage blocked - it is only loaded again */ }
+}
+
+export function cachedCatalog(): RegionCatalog {
+  return staticCache.catalog ?? EMPTY_CATALOG;
+}
+
+export function cachedLasers(): StudioLasers {
+  return staticCache.lasers ?? SINGLE_LASERS;
+}
+
+const cardCache = new Map<string, Karton>();
+const cardLoads = new Map<string, Promise<Karton | null>>();
+const todayCache = new Map<LocationId, KartonTodayItem[]>();
+let listCache: { query: string; items: KartonListItem[]; hasMore: boolean } | null = null;
+
+export function cachedKarton(id: string): Karton | null {
+  return cardCache.get(id) ?? null;
+}
+
+/** Keeps the card as it is now on screen, so opening it again shows the latest. */
+export function rememberKarton(karton: Karton) {
+  cardCache.set(karton.id, karton);
+}
+
+export function cachedToday(location: LocationId): KartonTodayItem[] | null {
+  return todayCache.get(location) ?? null;
+}
+
+/** The list as last shown, for coming back to it from a card. */
+export function cachedList(query: string) {
+  return listCache && listCache.query === query ? listCache : null;
+}
+
+export function rememberList(query: string, items: KartonListItem[], hasMore: boolean) {
+  listCache = { query, items, hasMore };
 }
 
 export async function fetchRegionCatalog(): Promise<RegionCatalog> {
@@ -230,35 +315,76 @@ export async function fetchRegionCatalog(): Promise<RegionCatalog> {
     .eq("active", true)
     .order("sort_order");
   if (error) throw error;
-  return buildCatalog(data ?? []);
+  const catalog = buildCatalog(data ?? []);
+  writeStatic({ catalog });
+  return catalog;
 }
 
 export async function fetchStudioLasers(): Promise<StudioLasers> {
-  const { data, error } = await supabase.from("lasers").select("location, laser, name, active_from").order("laser");
+  const { data, error } = await supabase
+    .from("lasers")
+    .select("location, laser, name, active_from, auto_frequency")
+    .order("laser");
   if (error) throw error;
   const out = { ...SINGLE_LASERS };
   for (const loc of LOCATIONS) {
-    const mine = (data ?? []).filter((l) => l.location === loc.id).map(({ laser, name, active_from }) => ({ laser, name, active_from }));
+    const mine = (data ?? [])
+      .filter((l) => l.location === loc.id)
+      .map(({ laser, name, active_from, auto_frequency }) => ({ laser, name, active_from, auto_frequency }));
     if (mine.length > 0) out[loc.id] = mine;
   }
+  writeStatic({ lasers: out });
   return out;
 }
 
-export async function fetchKarton(id: string): Promise<Karton | null> {
-  const { data, error } = await supabase
-    .from("kartoni")
-    .select(`
-      id, number, note,
-      client:clients ( id, name, phone, email, gender ),
-      rows:karton_rows ( id, date, location, laser, reservation_id, created_at,
-        entries:karton_entries ( region, energy_j, frequency_hz, planned ) )
-    `)
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return null;
-  const karton = data as unknown as Karton;
+const KARTON_SELECT = `
+  id, number, note,
+  client:clients ( id, name, phone, email, gender ),
+  rows:karton_rows ( id, date, location, laser, reservation_id, created_at,
+    entries:karton_entries ( region, energy_j, frequency_hz, planned ) )
+`;
+
+function readKarton(data: unknown): Karton {
+  const karton = data as Karton;
   return { ...karton, rows: sortRows(karton.rows) };
+}
+
+/** Always asks the database; the answer is kept for the next time the card opens. */
+export function fetchKarton(id: string): Promise<Karton | null> {
+  const running = cardLoads.get(id);
+  if (running) return running;
+  const load = (async () => {
+    const { data, error } = await supabase.from("kartoni").select(KARTON_SELECT).eq("id", id).maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      cardCache.delete(id);
+      return null;
+    }
+    const karton = readKarton(data);
+    cardCache.set(id, karton);
+    return karton;
+  })();
+  cardLoads.set(id, load);
+  void load.finally(() => cardLoads.delete(id)).catch(() => {});
+  return load;
+}
+
+/** A card about to be opened (a finger on its link): start loading it now. */
+export function prefetchKarton(id: string) {
+  if (cardCache.has(id) || cardLoads.has(id)) return;
+  fetchKarton(id).catch(() => { /* the card page loads it again and reports the failure */ });
+}
+
+/** Today's cards, all in one request, so the ones the staff open next are already here. */
+export async function prefetchKartoni(ids: string[]) {
+  const missing = [...new Set(ids)].filter((id) => !cardCache.has(id) && !cardLoads.has(id));
+  if (missing.length === 0) return;
+  const { data, error } = await supabase.from("kartoni").select(KARTON_SELECT).in("id", missing.slice(0, 50));
+  if (error) return;
+  for (const row of data ?? []) {
+    const karton = readKarton(row);
+    if (!cardCache.has(karton.id)) cardCache.set(karton.id, karton);
+  }
 }
 
 export type CreateKartonResult =
@@ -275,6 +401,7 @@ export async function createKarton(draft: ClientDraft, force = false): Promise<C
     p_force: force,
   });
   if (error) throw error;
+  listCache = null;
   return data as unknown as CreateKartonResult;
 }
 
@@ -286,7 +413,8 @@ export async function kartonForReservation(reservationId: string): Promise<strin
 
 /** Everything a card can do, passed in so the card itself holds no database code. */
 export type KartonActions = {
-  saveEnergy: (rowId: string, region: string, energy: number | null, planned: boolean) => Promise<KartonEntry | null>;
+  /** `hz` only on a laser where it is typed (isManualHz); elsewhere the database works it out. */
+  saveEnergy: (rowId: string, region: string, energy: number | null, planned: boolean, hz?: number | null) => Promise<KartonEntry | null>;
   saveNote: (kartonId: string, note: string) => Promise<void>;
   saveClient: (clientId: string, draft: ClientDraft) => Promise<KartonClient>;
   addRow: (kartonId: string, date: string, location: LocationId, laser: number, regions: string[]) => Promise<KartonRow>;
@@ -335,15 +463,18 @@ async function moveBookingLaser(reservationId: string, laser: number): Promise<b
 
 export const kartonActions: KartonActions = {
   /** Returns the saved cell, or null when clearing it removed it from the row. */
-  async saveEnergy(rowId, region, energy, planned) {
-    if (energy === null && !planned) {
+  async saveEnergy(rowId, region, energy, planned, hz) {
+    if (energy === null && (hz ?? null) === null && !planned) {
       const { error } = await supabase.from("karton_entries").delete().eq("row_id", rowId).eq("region", region);
       if (error) throw error;
       return null;
     }
     const { data, error } = await supabase
       .from("karton_entries")
-      .upsert({ row_id: rowId, region, energy_j: energy }, { onConflict: "row_id,region" })
+      .upsert(
+        hz === undefined ? { row_id: rowId, region, energy_j: energy } : { row_id: rowId, region, energy_j: energy, frequency_hz: hz },
+        { onConflict: "row_id,region" },
+      )
       .select(ENTRY_COLUMNS)
       .single();
     if (error) throw error;
@@ -437,11 +568,16 @@ export const kartonActions: KartonActions = {
   async deleteKarton(id) {
     const { error } = await supabase.rpc("karton_delete", { p_id: id });
     if (error) throw error;
+    cardCache.delete(id);
+    listCache = null;
   },
 
   async mergeKartoni(keepId, dropId) {
     const { error } = await supabase.rpc("karton_merge", { p_keep: keepId, p_drop: dropId });
     if (error) throw error;
+    cardCache.delete(dropId);
+    cardCache.delete(keepId);
+    listCache = null;
   },
 
   search: (query) => searchKartoni(query),

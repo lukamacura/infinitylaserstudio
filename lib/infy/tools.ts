@@ -302,7 +302,7 @@ async function kartonDetails(ctx: ToolContext, a: { karton_id?: unknown }) {
   if (typeof a.karton_id !== "string" || !UUID_RE.test(a.karton_id)) return fail("Neispravan karton_id.");
   const [k, rows] = await Promise.all([
     ctx.db.from("kartoni").select("id, number, note, client_id, clients(name, phone, email, gender)").eq("id", a.karton_id).maybeSingle(),
-    ctx.db.from("karton_rows").select("date, location, laser, karton_entries(region, energy_j, planned)")
+    ctx.db.from("karton_rows").select("date, location, laser, karton_entries(region, energy_j, frequency_hz, planned)")
       .eq("karton_id", a.karton_id).order("date", { ascending: false }).limit(12),
   ]);
   if (k.error || !k.data) return fail("Karton nije pronađen.");
@@ -323,12 +323,14 @@ async function kartonDetails(ctx: ToolContext, a: { karton_id?: unknown }) {
     email: card.clients?.email,
     pol: card.clients?.gender,
     beleska: card.note ? card.note.slice(0, 600) : "",
-    tretmani: ((rows.data ?? []) as unknown as { date: string; location: string; laser: number; karton_entries: { region: string; energy_j: number | null; planned: boolean }[] }[])
+    tretmani: ((rows.data ?? []) as unknown as { date: string; location: string; laser: number; karton_entries: { region: string; energy_j: number | null; frequency_hz: number | null; planned: boolean }[] }[])
       .map((r) => ({
         datum: r.date,
         studio: r.location,
         laser: names(r.location, r.laser),
-        regije: r.karton_entries.map((e) => (e.energy_j != null ? `${e.region} ${e.energy_j}J` : e.region)),
+        regije: r.karton_entries.map((e) =>
+          [e.region, e.energy_j != null ? `${e.energy_j}J` : null, e.frequency_hz != null ? `${e.frequency_hz}Hz` : null]
+            .filter(Boolean).join(" ")),
       })),
     zakazani_termini: ((upcoming.data ?? []) as unknown as ResRow[]).map((r) => resForModel(r, names)),
   };

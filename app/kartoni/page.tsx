@@ -12,7 +12,7 @@ import { useAdminAuth } from "@/lib/adminAuth";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import {
-  createKarton, fetchKartoniToday, searchKartoni, KARTONI_PAGE_SIZE,
+  cachedList, cachedToday, createKarton, fetchKartoniToday, prefetchKartoni, rememberList, searchKartoni, KARTONI_PAGE_SIZE,
   type ClientDraft, type KartonListItem, type KartonTodayItem,
 } from "@/lib/kartoni";
 
@@ -25,11 +25,13 @@ export default function KartoniPage() {
   const { location, setLocation } = useAdminLocation();
 
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<KartonListItem[]>([]);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  // Coming back from a card, the list is drawn at once from what was last
+  // shown, and quietly refreshed (lib/kartoni.ts caches).
+  const [items, setItems] = useState<KartonListItem[]>(() => cachedList("")?.items ?? []);
+  const [hasMore, setHasMore] = useState(() => cachedList("")?.hasMore ?? false);
+  const [loading, setLoading] = useState(() => cachedList("") === null);
   const [failed, setFailed] = useState(false);
-  const [today, setToday] = useState<KartonTodayItem[]>([]);
+  const [today, setToday] = useState<KartonTodayItem[]>(() => cachedToday(location) ?? []);
   const [adding, setAdding] = useState(false);
   const [duplicate, setDuplicate] = useState<{ id: string; name: string; draft: ClientDraft } | null>(null);
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
@@ -40,13 +42,19 @@ export default function KartoniPage() {
 
   const load = useCallback(async (text: string, offset: number) => {
     const id = ++requestId.current;
-    setLoading(true);
+    // A list already on screen from the cache is refreshed without a spinner.
+    if (offset > 0 || cachedList(text) === null) setLoading(true);
     setFailed(false);
     try {
       const rows = await searchKartoni(text, offset);
       if (id !== requestId.current) return;
-      setItems((prev) => (offset === 0 ? rows : [...prev, ...rows]));
-      setHasMore(rows.length === KARTONI_PAGE_SIZE);
+      const more = rows.length === KARTONI_PAGE_SIZE;
+      setItems((prev) => {
+        const next = offset === 0 ? rows : [...prev, ...rows];
+        rememberList(text, next, more);
+        return next;
+      });
+      setHasMore(more);
     } catch {
       if (id === requestId.current) setFailed(true);
     } finally {
@@ -63,9 +71,15 @@ export default function KartoniPage() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
+    const cached = cachedToday(location);
     fetchKartoniToday(location)
-      .then((rows) => { if (active) setToday(rows); })
-      .catch(() => { if (active) setToday([]); });
+      .then((rows) => {
+        if (!active) return;
+        setToday(rows);
+        // Today's cards are the ones opened next: load them all now, in one request.
+        void prefetchKartoni(rows.map((r) => r.karton_id));
+      })
+      .catch(() => { if (active && !cached) setToday([]); });
     return () => { active = false; };
   }, [authenticated, location]);
 

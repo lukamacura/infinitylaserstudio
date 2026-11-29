@@ -161,6 +161,7 @@ export default function KartonRowSheet({
                   <button
                     key={l.laser}
                     type="button"
+                    data-laser={l.laser}
                     aria-pressed={laser === l.laser}
                     disabled={off}
                     title={off && l.active_from ? `Radi od ${fmtDate(l.active_from)}` : undefined}
@@ -174,6 +175,9 @@ export default function KartonRowSheet({
             </div>
             {movesBooking && (
               <p className="karton-printed mt-1.5">I termin u kalendaru prelazi na ovaj laser.</p>
+            )}
+            {studioLasers.find((l) => l.laser === laser)?.auto_frequency === false && (
+              <p className="karton-printed mt-1.5">Na ovom laseru se J i Hz upisuju ručno.</p>
             )}
           </div>
         )}

@@ -27,6 +27,20 @@
   --mark: #F9E7A0;
   --pen: #24477C;
   --age: 126, 88, 40;
+  /* Colour printed on the card stock: the header band and the table head. */
+  --band: #8E3B50;
+  --band-ink: #FBF1E6;
+  --head: rgba(62, 98, 148, 0.13);
+  /* Highlighter and sticky-note yellow. */
+  --hl: rgba(250, 216, 80, 0.72);
+  --postit: #FFF0A6;
+  /* Each laser has its colour - on its row, its tag and its sticker. */
+  --laser-1: #2E5C9A;
+  --laser-1-soft: #DCE6F3;
+  --laser-2: #2B7A4C;
+  --laser-2-soft: #D9EEDF;
+  --laser-3: #7B4F9C;
+  --laser-3-soft: #EADFF3;
   /* The tooth of the paper: fine noise in the colour of old pulp. */
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .38 0 0 0 0 .28 0 0 0 0 .15 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
   /* Speckled alpha for rubber-stamp ink that didn't take everywhere. */
@@ -83,6 +97,10 @@
 
 .karton-type { font-family: var(--font-typewriter), "Courier New", monospace; }
 
+[data-laser="1"] { --laser: var(--laser-1); --laser-soft: var(--laser-1-soft); }
+[data-laser="2"] { --laser: var(--laser-2); --laser-soft: var(--laser-2-soft); }
+[data-laser="3"] { --laser: var(--laser-3); --laser-soft: var(--laser-3-soft); }
+
 .karton-eyebrow {
   font-family: var(--font-typewriter), "Courier New", monospace;
   font-size: 11px;
@@ -126,7 +144,7 @@
 /* The punched hole a card sits on in the drawer. */
 .karton-hole {
   position: absolute;
-  top: 12px;
+  top: 13px;
   left: 50%;
   width: 18px;
   height: 18px;
@@ -135,6 +153,97 @@
   background: var(--background, #1c1619);
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 255, 255, 0.55);
 }
+
+/* The coloured band printed across the top of the card stock. */
+.karton-band {
+  /* Three columns, the middle one kept free for the punched hole. */
+  display: grid;
+  grid-template-columns: 1fr 30px 1fr;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 44px;
+  padding: 6px 22px;
+  line-height: 1.25;
+  border-radius: 3px 2px 0 0;
+  background: var(--band);
+  color: var(--band-ink);
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: none;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+}
+
+.karton-band-title { grid-column: 1; }
+.karton-band-sub { grid-column: 3; opacity: 0.85; text-align: right; }
+
+.karton-stickers { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* Round labels stuck on the card: who the client is, which lasers. */
+.karton-sticker {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--laser, rgba(43, 38, 33, 0.1));
+  color: #fff;
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: none;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+}
+
+.karton-sticker.is-gender { background: #F2D7DE; color: #7A2E43; }
+
+/* A highlighter stroke behind the text, lower half heavier, like a real marker. */
+.karton-hl {
+  padding: 0 0.12em;
+  background: linear-gradient(176deg, transparent 38%, var(--hl) 40%, var(--hl) 88%, transparent 90%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Three facts at a glance under the contact lines. */
+.karton-summary {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.karton-summary > div {
+  min-width: 0;
+  padding: 6px 9px 5px;
+  border: 1.5px solid var(--ink-faint);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.karton-summary dt {
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.karton-summary dd {
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--pen);
+  overflow-wrap: anywhere;
+}
+
+.karton-summary .is-next { border-color: #C9A227; background: var(--hl); }
+.karton-summary .is-next dd { color: var(--ink); }
 
 .karton-stamp {
   display: inline-block;
@@ -185,13 +294,14 @@
 .karton-field-value {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* All of it shows - a long email wraps instead of being cut off. */
+  overflow-wrap: anywhere;
   font-family: var(--font-typewriter), "Courier New", monospace;
   font-size: 15px;
   color: var(--pen);
 }
+
+.karton-field-value.is-phone { font-size: 17px; font-weight: 700; letter-spacing: 0.02em; }
 
 a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule); }
 
@@ -216,6 +326,11 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: var(--ink-faint) transparent;
+  /* A shadow on the right edge while more regions lie past it; the paper strip
+     that scrolls with the table covers it once the last column is in view. */
+  background:
+    linear-gradient(to left, var(--paper) 45%, rgba(244, 233, 210, 0)) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, rgba(var(--age), 0.45), transparent) right center / 12px 100% no-repeat scroll;
 }
 
 .karton-table {
@@ -225,18 +340,21 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 }
 
 .karton-table th {
-  padding: 8px 5px;
+  padding: 8px 3px 7px;
   border-bottom: 2px solid var(--ink);
   font-family: var(--font-typewriter), "Courier New", monospace;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1.15;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-align: center;
   vertical-align: bottom;
   color: var(--ink);
 }
+
+/* The printed head of the table is tinted, so the columns read at a glance. */
+.karton-table thead th { background-color: var(--paper); background-image: linear-gradient(var(--head), var(--head)), var(--grain); }
 
 /* Date column stays put while the regions scroll, behind the red margin line. */
 .karton-date {
@@ -250,13 +368,11 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
   border-right: 3px double var(--margin);
 }
 
-.karton-table th.karton-date { text-align: left; padding-left: 10px; }
-
-.karton-table th.karton-col-end { padding: 8px 12px 8px 8px; }
+.karton-table th.karton-date { text-align: left; padding-left: 8px; }
 
 .karton-table td {
   border-bottom: 1px solid var(--rule);
-  height: 64px;
+  height: 60px;
 }
 
 .karton-table tbody th.karton-date {
@@ -270,10 +386,10 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 
 .karton-date-button {
   display: block;
-  width: 86px;
+  width: 70px;
   height: 100%;
-  min-height: 63px;
-  padding: 6px 4px 6px 10px;
+  min-height: 59px;
+  padding: 5px 3px 6px 9px;
   text-align: left;
   cursor: pointer;
   font-family: var(--font-typewriter), "Courier New", monospace;
@@ -281,13 +397,45 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 }
 
 .karton-date-button:hover { background: rgba(62, 98, 148, 0.07); }
-.karton-date-day { display: block; font-size: 16px; font-weight: 700; line-height: 1.15; }
-.karton-date-sub { display: block; font-size: 11px; line-height: 1.25; color: var(--ink-soft); }
-/* Which laser the energies on this row were set on. */
-.karton-date-laser { display: block; font-size: 10.5px; font-weight: 700; line-height: 1.3; color: var(--ink); white-space: nowrap; }
+.karton-date-day { display: block; font-size: 15px; font-weight: 700; line-height: 1.15; }
+.karton-date-sub { display: block; font-size: 10.5px; line-height: 1.3; color: var(--ink-soft); white-space: nowrap; }
+.karton-date-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+
+/* The row's laser: its colour down the edge of the date and on a tag. */
+.karton-table tbody tr[data-laser] .karton-date {
+  background-color: var(--laser-soft);
+  box-shadow: inset 4px 0 0 var(--laser);
+}
+
+.karton-laser-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--laser, var(--ink-soft));
+  color: #fff;
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 16px;
+  text-transform: uppercase;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.karton-future-tag {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px dashed var(--ink-faint);
+  border-radius: 3px;
+  color: var(--ink-soft);
+  font-size: 9.5px;
+  font-style: italic;
+  line-height: 14px;
+}
 
 .karton-cell {
-  padding: 3px 4px;
+  padding: 3px 2px;
   border-left: 1px solid var(--rule-soft);
   text-align: center;
   vertical-align: middle;
@@ -300,10 +448,10 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 78px;
-  min-height: 56px;
+  min-width: 50px;
+  min-height: 52px;
   border: 1.5px solid transparent;
-  border-radius: 7px;
+  border-radius: 6px;
   transition: background-color 0.15s, border-color 0.15s;
 }
 
@@ -313,12 +461,13 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 .karton-cell-box.is-planned { border: 1.5px dashed var(--ink-faint); background: rgba(255, 255, 255, 0.28); }
 .karton-cell-box.is-error { border: 1.5px solid var(--stamp); background: rgba(165, 47, 42, 0.08); }
 
-.karton-energy-line { display: flex; align-items: baseline; justify-content: flex-end; width: 68px; }
+.karton-energy-line,
+.karton-hz-line { display: flex; align-items: baseline; justify-content: center; }
 
 .karton-paper .karton-cell input.karton-energy,
 .karton-paper .karton-cell input.karton-energy:not([type="checkbox"]):not([type="radio"]) {
-  width: 54px;
-  height: 30px;
+  width: 42px;
+  height: 27px;
   padding: 0;
   border: 0;
   outline: 0;
@@ -326,20 +475,41 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
   text-align: right;
   color: var(--pen);
   font-family: var(--font-typewriter), "Courier New", monospace;
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 700;
   caret-color: var(--stamp);
 }
 
+/* Novi: the frequency is typed too, in the same red the rule writes it in.
+   16px - below that a phone zooms the page into the field. */
+.karton-paper .karton-cell input.karton-hz-input,
+.karton-paper .karton-cell input.karton-hz-input:not([type="checkbox"]):not([type="radio"]) {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dotted var(--laser, var(--ink-faint));
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  text-align: right;
+  color: var(--stamp);
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 16px;
+  font-weight: 700;
+  caret-color: var(--stamp);
+}
+
+.karton-hz-input::placeholder { color: var(--ink-faint); font-weight: 400; opacity: 0.8; }
+
 .karton-energy::placeholder { color: var(--ink-faint); font-weight: 400; opacity: 0.8; }
-.karton-unit { margin-left: 2px; font-family: var(--font-typewriter), "Courier New", monospace; font-size: 12px; color: var(--ink-soft); }
+.karton-unit { margin-left: 1px; font-family: var(--font-typewriter), "Courier New", monospace; font-size: 10px; color: var(--ink-soft); }
 
 .karton-hz {
-  width: 68px;
   height: 16px;
-  text-align: right;
+  text-align: center;
   font-family: var(--font-typewriter), "Courier New", monospace;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 16px;
   color: var(--ink-soft);
 }
@@ -349,7 +519,8 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 
 /* Today's row gets the highlighter, a booking still to come is a pencil note. */
 .karton-row-today td,
-.karton-row-today .karton-date { background-color: var(--mark); background-image: none; }
+.karton-row-today .karton-date,
+.karton-table tbody tr.karton-row-today[data-laser] .karton-date { background-color: var(--mark); background-image: none; }
 .karton-row-today .karton-cell-box.is-planned { background: rgba(255, 255, 255, 0.55); border-color: var(--ink); }
 .karton-row-future .karton-date-day { font-weight: 400; color: var(--ink-soft); }
 .karton-row-future .karton-cell-box.is-planned { border-color: rgba(138, 125, 105, 0.55); background: transparent; }
@@ -358,34 +529,21 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 .karton-today-tag {
   display: inline-block;
   padding: 0 4px;
+  border-radius: 3px;
   background: var(--ink);
   color: var(--paper);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  line-height: 15px;
-}
-
-.karton-col-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 34px;
-  padding: 0 9px;
-  border: 1.5px dashed var(--ink-faint);
-  border-radius: 7px;
-  color: var(--ink-soft);
-  font-family: var(--font-typewriter), "Courier New", monospace;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  line-height: 16px;
   text-transform: uppercase;
-  white-space: nowrap;
-  cursor: pointer;
+  text-shadow: none;
 }
 
-.karton-col-add:hover { background: rgba(62, 98, 148, 0.07); color: var(--ink); }
+/* "+ Novi red" and "+ Regija" side by side under the table. */
+.karton-add-bar { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--rule); }
+.karton-add-bar .karton-add-row { border-bottom: 0; }
+.karton-add-bar .karton-add-row + .karton-add-row { border-left: 1px solid var(--rule); }
 
 .karton-add-row {
   display: flex;
@@ -408,10 +566,36 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 
 /* ── Note: ruled lines that scroll with the writing ───────────────────────── */
 
+/* The note is a sticky note on the card - health notes are what must not be missed. */
+.karton-postit {
+  position: relative;
+  padding: 10px 12px 4px;
+  border-radius: 2px 2px 3px 10px;
+  background: var(--postit);
+  box-shadow:
+    0 1px 1px rgba(0, 0, 0, 0.18),
+    0 8px 14px -10px rgba(0, 0, 0, 0.5),
+    inset 0 -14px 18px -16px rgba(140, 100, 0, 0.35);
+}
+
+.karton-postit-label {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: var(--stamp);
+  color: #fff;
+  font-family: var(--font-typewriter), "Courier New", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: none;
+}
+
 .karton-note {
   display: block;
   width: 100%;
-  min-height: 150px;
+  min-height: 120px;
   padding: 0 2px;
   border: 0;
   outline: 0;
@@ -507,6 +691,8 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 .karton-chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .karton-chip small { font-weight: 400; font-size: 12px; opacity: 0.8; }
 .karton-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.karton-chip[data-laser] { border-color: var(--laser); color: var(--laser); }
+.karton-chip[data-laser][aria-pressed="true"] { background: var(--laser); border-color: var(--laser); color: #fff; }
 
 .karton-btn {
   display: inline-flex;
@@ -647,7 +833,17 @@ a.karton-field-value { text-decoration: underline; text-underline-offset: 3px; t
 .karton-status.is-waiting { color: var(--ink-soft); }
 .karton-status.is-done { color: #2D6A3E; }
 
+/* A card still loading: pale bars where the writing will be. */
+.karton-skel {
+  border-radius: 4px;
+  background: rgba(var(--age), 0.13);
+  animation: karton-skel 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes karton-skel { from { opacity: 1; } to { opacity: 0.45; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .karton-skel { animation: none; }
   .karton-index, .karton-chip, .karton-cell-box { transition: none; }
   .karton-index:hover { transform: none; }
 }
