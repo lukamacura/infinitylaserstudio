@@ -3,18 +3,21 @@
 import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { LOCATIONS, type LocationId } from "@/lib/locations";
-import { fmtEnergy, sortRegions, type KartonRow } from "@/lib/kartoni";
+import { isLaserActive, laserLabel, SINGLE_LASER, type Laser } from "@/lib/lasers";
+import { fmtDate, fmtEnergy, KartonError, sortRegions, type KartonRow, type StudioLasers } from "@/lib/kartoni";
 import KartonSheet from "./KartonSheet";
 
 /**
- * One row of the card: its date, its studio and which regions it has. Adding a
- * column and adding a row are the same thing here - a column is simply a region
- * some row has.
+ * One row of the card: its date, its studio, its laser and which regions it
+ * has. Adding a column and adding a row are the same thing here - a column is
+ * simply a region some row has.
  */
 export default function KartonRowSheet({
   row,
   defaults,
   regions,
+  lasers,
+  defaultLaser,
   onClose,
   onSave,
   onDelete,
@@ -24,12 +27,16 @@ export default function KartonRowSheet({
   defaults: { date: string; location: LocationId; regions: string[] };
   /** What the studio treats, in order; a region typed by hand joins the list. */
   regions: string[];
+  lasers: StudioLasers;
+  /** The laser a row at this studio starts on. */
+  defaultLaser: (location: LocationId) => number;
   onClose: () => void;
-  onSave: (date: string, location: LocationId, regions: string[]) => Promise<void>;
+  onSave: (date: string, location: LocationId, laser: number, regions: string[]) => Promise<void>;
   onDelete?: () => Promise<void>;
 }) {
   const [date, setDate] = useState(row?.date ?? defaults.date);
   const [location, setLocation] = useState<LocationId>(row?.location ?? defaults.location);
+  const [laser, setLaser] = useState<number>(row?.laser ?? defaultLaser(row?.location ?? defaults.location));
   const [selected, setSelected] = useState<string[]>(row ? row.entries.map((e) => e.region) : defaults.regions);
   const [typed, setTyped] = useState("");
   const [extra, setExtra] = useState<string[]>([]);
@@ -37,6 +44,27 @@ export default function KartonRowSheet({
   const [confirmLoss, setConfirmLoss] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const studioLasers = lasers[location] ?? SINGLE_LASER;
+  /** A laser that had not started yet by this date can't be picked. */
+  const usable = (l: Laser, day: string) => isLaserActive(l, day || defaults.date);
+  /** Changing the laser of a booked row moves the booking too (lib/kartoni.ts). */
+  const movesBooking = !!row?.reservation_id && location === row.location && laser !== row.laser;
+
+  function pickStudio(next: LocationId) {
+    setLocation(next);
+    if (next === location) return;
+    const list = lasers[next] ?? SINGLE_LASER;
+    const back = row && next === row.location ? row.laser : defaultLaser(next);
+    const start = list.find((l) => l.laser === back && usable(l, date)) ?? list.find((l) => usable(l, date)) ?? list[0];
+    setLaser(start.laser);
+  }
+
+  function pickDate(next: string) {
+    setDate(next);
+    const current = studioLasers.find((l) => l.laser === laser);
+    if (current && !usable(current, next)) setLaser((studioLasers.find((l) => usable(l, next)) ?? studioLasers[0]).laser);
+  }
 
   const energyOf = (region: string) => row?.entries.find((e) => e.region === region)?.energy_j ?? null;
   const shown = sortRegions([...regions, ...selected, ...extra], regions);
@@ -68,9 +96,9 @@ export default function KartonRowSheet({
     setBusy(true);
     setError(null);
     try {
-      await onSave(date, location, selected);
-    } catch {
-      setError("Nije sačuvano. Proverite internet i pokušajte ponovo.");
+      await onSave(date, location, laser, selected);
+    } catch (err) {
+      setError(err instanceof KartonError ? err.message : "Nije sačuvano. Proverite internet i pokušajte ponovo.");
       setBusy(false);
     }
   }
@@ -100,7 +128,7 @@ export default function KartonRowSheet({
               type="date"
               required
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => pickDate(e.target.value)}
               className="karton-input"
             />
           </div>
@@ -113,7 +141,7 @@ export default function KartonRowSheet({
                   type="button"
                   aria-pressed={location === l.id}
                   aria-label={l.name}
-                  onClick={() => setLocation(l.id)}
+                  onClick={() => pickStudio(l.id)}
                   className="karton-chip h-[46px]"
                 >
                   {l.id === "sombor" ? "SO" : "NS"}
@@ -122,6 +150,33 @@ export default function KartonRowSheet({
             </div>
           </div>
         </div>
+
+        {studioLasers.length > 1 && (
+          <div>
+            <p className="karton-label">Laser</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Laser">
+              {studioLasers.map((l) => {
+                const off = !usable(l, date) && l.laser !== laser;
+                return (
+                  <button
+                    key={l.laser}
+                    type="button"
+                    aria-pressed={laser === l.laser}
+                    disabled={off}
+                    title={off && l.active_from ? `Radi od ${fmtDate(l.active_from)}` : undefined}
+                    onClick={() => setLaser(l.laser)}
+                    className="karton-chip"
+                  >
+                    {laserLabel(l)}
+                  </button>
+                );
+              })}
+            </div>
+            {movesBooking && (
+              <p className="karton-printed mt-1.5">I termin u kalendaru prelazi na ovaj laser.</p>
+            )}
+          </div>
+        )}
 
         <div>
           <p className="karton-label">Regije</p>

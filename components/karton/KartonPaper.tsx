@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import type { LocationId } from "@/lib/locations";
 import {
-  fmtCardNumber, fmtDate, fmtDayMonth, fmtEnergy, frequencyFor, parseEnergy, regionsFor, sortRegions, sortRows,
-  todayStr, MAX_ENERGY_J,
+  fmtCardNumber, fmtDate, fmtDayMonth, fmtEnergy, frequencyFor, parseEnergy, regionsFor, rowLaserLabel, sortRegions,
+  sortRows, todayStr, MAX_ENERGY_J,
   type ClientDraft, type Karton, type KartonActions, type KartonClient, type KartonEntry, type KartonRow, type RegionCatalog,
+  type StudioLasers,
 } from "@/lib/kartoni";
 import KartonClientSheet from "./KartonClientSheet";
 import KartonRowSheet from "./KartonRowSheet";
@@ -159,12 +160,15 @@ function clientDraft(client: KartonClient): ClientDraft {
 export default function KartonPaper({
   karton,
   catalog,
+  lasers,
   location,
   actions,
   update,
 }: {
   karton: Karton;
   catalog: RegionCatalog;
+  /** Each studio's lasers; a studio with more than one shows the laser on every row. */
+  lasers: StudioLasers;
   /** The studio a new row is for, until someone picks the other one. */
   location: LocationId;
   actions: KartonActions;
@@ -185,6 +189,9 @@ export default function KartonPaper({
   /** Column "+" works on today's row, or else the newest one, or starts the first. */
   const rowForNewColumn = rows.find((r) => r.date === today) ?? rows[rows.length - 1] ?? null;
   const lastRegions = rows[rows.length - 1]?.entries.map((e) => e.region) ?? [];
+  /** A new row starts on the laser this client was last on at that studio - their energies are set for it. */
+  const defaultLaser = (loc: LocationId) =>
+    [...rows].reverse().find((r) => r.location === loc)?.laser ?? lasers[loc]?.[0]?.laser ?? 1;
 
   async function saveCell(row: KartonRow, region: string, energy: number | null) {
     const planned = row.entries.find((e) => e.region === region)?.planned ?? false;
@@ -199,13 +206,13 @@ export default function KartonPaper({
     }));
   }
 
-  async function saveRow(date: string, rowLocation: LocationId, regions: string[]) {
+  async function saveRow(date: string, rowLocation: LocationId, laser: number, regions: string[]) {
     const editing = rowSheet?.row ?? null;
     if (editing) {
-      const saved = await actions.updateRow(editing, date, rowLocation, regions);
+      const saved = await actions.updateRow(editing, date, rowLocation, laser, regions);
       update((k) => ({ ...k, rows: sortRows(k.rows.map((r) => (r.id === saved.id ? saved : r))) }));
     } else {
-      const added = await actions.addRow(karton.id, date, rowLocation, regions);
+      const added = await actions.addRow(karton.id, date, rowLocation, laser, regions);
       update((k) => ({ ...k, rows: sortRows([...k.rows, added]) }));
     }
     setRowSheet(null);
@@ -284,6 +291,7 @@ export default function KartonPaper({
             {rows.map((row) => {
               const isToday = row.date === today;
               const isFuture = row.date > today;
+              const laserName = rowLaserLabel(lasers, row.location, row.laser);
               return (
                 <tr key={row.id} className={isToday ? "karton-row-today" : isFuture ? "karton-row-future" : undefined}>
                   <th scope="row" className="karton-date">
@@ -291,10 +299,11 @@ export default function KartonPaper({
                       type="button"
                       className="karton-date-button"
                       onClick={() => setRowSheet({ row })}
-                      aria-label={`Izmeni red ${fmtDate(row.date)}`}
+                      aria-label={`Izmeni red ${fmtDate(row.date)}${laserName ? `, ${laserName}` : ""}`}
                     >
                       <span className="karton-date-day">{fmtDayMonth(row.date)}</span>
                       <span className="karton-date-sub">{row.date.slice(0, 4)} · {row.location === "sombor" ? "SO" : "NS"}</span>
+                      {laserName && <span className="karton-date-laser">{laserName}</span>}
                       {isToday && <span className="karton-today-tag">DANAS</span>}
                       {isFuture && <span className="karton-date-sub italic">zakazano</span>}
                     </button>
@@ -349,6 +358,8 @@ export default function KartonPaper({
           row={rowSheet.row}
           defaults={{ date: today, location, regions: lastRegions }}
           regions={offered}
+          lasers={lasers}
+          defaultLaser={defaultLaser}
           onClose={() => setRowSheet(null)}
           onSave={saveRow}
           onDelete={rowSheet.row ? deleteRow : undefined}

@@ -13,7 +13,8 @@ import { useAdminAuth } from "@/lib/adminAuth";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import {
-  EMPTY_CATALOG, fetchKarton, fetchRegionCatalog, kartonActions, type Karton, type RegionCatalog,
+  EMPTY_CATALOG, SINGLE_LASERS, fetchKarton, fetchRegionCatalog, fetchStudioLasers, kartonActions,
+  type Karton, type RegionCatalog, type StudioLasers,
 } from "@/lib/kartoni";
 
 export default function KartonPage() {
@@ -25,6 +26,7 @@ export default function KartonPage() {
 
   const [karton, setKarton] = useState<Karton | null>(null);
   const [catalog, setCatalog] = useState<RegionCatalog>(EMPTY_CATALOG);
+  const [lasers, setLasers] = useState<StudioLasers>(SINGLE_LASERS);
   const [status, setStatus] = useState<"loading" | "ready" | "missing" | "failed">("loading");
   /** Bumped when the card is replaced from outside, so its fields start over. */
   const [version, setVersion] = useState(0);
@@ -45,6 +47,7 @@ export default function KartonPage() {
     if (!authenticated) return;
     void load();
     fetchRegionCatalog().then(setCatalog).catch(() => { /* the card still works, only the region list is shorter */ });
+    fetchStudioLasers().then(setLasers).catch(() => { /* rows keep their laser, it is only not shown or picked */ });
   }, [authenticated, load]);
 
   if (!authenticated) {
@@ -97,6 +100,7 @@ export default function KartonPage() {
               key={version}
               karton={karton}
               catalog={catalog}
+              lasers={lasers}
               location={location}
               actions={kartonActions}
               update={(change) => setKarton((k) => (k ? change(k) : k))}

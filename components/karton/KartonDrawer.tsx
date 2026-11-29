@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { Check, Plus, Search, X } from "lucide-react";
 import { getLocation, type LocationId } from "@/lib/locations";
+import { laserLabel } from "@/lib/lasers";
 import {
   fmtCardNumber, fmtDate, plural, type KartonListItem, type KartonTodayItem,
 } from "@/lib/kartoni";
@@ -33,7 +34,10 @@ function TodayFolder({ location, items }: { location: LocationId; items: KartonT
             <span className="karton-today-time">{item.start_time?.slice(0, 5) ?? "—"}</span>
             <span className="min-w-0 flex-1">
               <span className="karton-index-name truncate">{item.name}</span>
-              <span className="karton-index-meta truncate">{item.regions.join(", ") || "bez regija"}</span>
+              <span className="karton-index-meta truncate">
+                {item.laser_name && <b className="text-[#2B2621]">{laserLabel({ name: item.laser_name })} · </b>}
+                {item.regions.join(", ") || "bez regija"}
+              </span>
             </span>
             <TodayStatus item={item} />
           </Link>

@@ -21,6 +21,9 @@
 -- The triggers run inside the booking's transaction, so each one catches its
 -- own errors: a problem here may cost a card row, never a booking.
 -- Existing clients are filled in by sql/kartoni_backfill.sql.
+-- The laser of every row came later: sql/karton_laser.sql (2026-11-29), which
+-- replaces karton_sync_reservation, karton_today and the update trigger below -
+-- rerunning this file would take the laser back out of them.
 -- ─────────────────────────────────────────────────────────────────────────────
 
 begin;
@@ -307,6 +310,7 @@ begin
 end; $$;
 
 /**
+ * Superseded by sql/karton_laser.sql (also writes the booking's laser).
  * Brings the card in line with one booking: its row, date, studio and regions.
  * A cancelled booking takes its row away, unless energies were already entered.
  * Never touches a cell that has an energy in it.
@@ -391,7 +395,8 @@ language sql stable set search_path to '' as $$
    limit greatest(1, least(coalesce(p_limit, 40), 200)) offset greatest(coalesce(p_offset, 0), 0);
 $$;
 
-/** Who comes to this studio today, in order, and how much of their card is filled. */
+/** Who comes to this studio today, in order, and how much of their card is filled.
+ *  Superseded by sql/karton_laser.sql (also returns the laser's name). */
 create or replace function public.karton_today(p_location text)
 returns table (karton_id uuid, number integer, name text, start_time time, regions text[], filled integer)
 language sql stable set search_path to '' as $$

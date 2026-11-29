@@ -285,6 +285,7 @@ export type Database = {
           date: string
           id: string
           karton_id: string
+          laser: number
           location: string
           reservation_id: string | null
         }
@@ -293,6 +294,7 @@ export type Database = {
           date: string
           id?: string
           karton_id: string
+          laser?: number
           location?: string
           reservation_id?: string | null
         }
@@ -301,6 +303,7 @@ export type Database = {
           date?: string
           id?: string
           karton_id?: string
+          laser?: number
           location?: string
           reservation_id?: string | null
         }
@@ -634,6 +637,7 @@ export type Database = {
         Args: { p_location: string }
         Returns: {
           karton_id: string; number: number; name: string; start_time: string | null; regions: string[]; filled: number
+          laser_name: string | null
         }[]
       }
       karton_create: {

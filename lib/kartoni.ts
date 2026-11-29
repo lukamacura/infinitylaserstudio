@@ -3,7 +3,8 @@
  * /kartoni pages make. Tables and triggers live in sql/kartoni.sql.
  */
 import { supabase } from "./supabase";
-import type { LocationId } from "./locations";
+import { LOCATIONS, type LocationId } from "./locations";
+import { SINGLE_LASER, laserLabel, type Laser } from "./lasers";
 
 export type KartonGender = "zene" | "muskarci";
 
@@ -19,6 +20,8 @@ export type KartonRow = {
   id: string;
   date: string;
   location: LocationId;
+  /** The laser of this treatment (sql/karton_laser.sql): the booking's, or picked by hand. */
+  laser: number;
   /** The booking this row came from; null for a row added by hand. */
   reservation_id: string | null;
   created_at: string;
@@ -62,6 +65,8 @@ export type KartonTodayItem = {
   start_time: string | null;
   regions: string[];
   filled: number;
+  /** "Stari", "Novi" - only where the studio has more than one laser. */
+  laser_name: string | null;
 };
 
 export type ClientDraft = {
@@ -180,6 +185,27 @@ export function sortRows(rows: KartonRow[]): KartonRow[] {
   return [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.created_at.localeCompare(b.created_at));
 }
 
+// ── Lasers ────────────────────────────────────────────────────────────────────
+
+/** Each studio's lasers, lowest number first (Novi Sad: Stari, Novi). */
+export type StudioLasers = Record<LocationId, Laser[]>;
+
+/** One laser per studio - what the card shows until the real list is loaded. */
+export const SINGLE_LASERS: StudioLasers = Object.fromEntries(
+  LOCATIONS.map((l) => [l.id, SINGLE_LASER]),
+) as StudioLasers;
+
+/** "Stari laser" for a row - null where the studio has only one, so there is nothing to tell apart. */
+export function rowLaserLabel(lasers: StudioLasers, location: LocationId, laser: number): string | null {
+  const list = lasers[location] ?? SINGLE_LASER;
+  if (list.length < 2) return null;
+  const found = list.find((l) => l.laser === laser);
+  return found ? laserLabel(found) : `Laser ${laser}`;
+}
+
+/** A refusal the staff can act on; its message is shown as it is. */
+export class KartonError extends Error {}
+
 // ── Calls ─────────────────────────────────────────────────────────────────────
 
 const PAGE_SIZE = 40;
@@ -207,13 +233,24 @@ export async function fetchRegionCatalog(): Promise<RegionCatalog> {
   return buildCatalog(data ?? []);
 }
 
+export async function fetchStudioLasers(): Promise<StudioLasers> {
+  const { data, error } = await supabase.from("lasers").select("location, laser, name, active_from").order("laser");
+  if (error) throw error;
+  const out = { ...SINGLE_LASERS };
+  for (const loc of LOCATIONS) {
+    const mine = (data ?? []).filter((l) => l.location === loc.id).map(({ laser, name, active_from }) => ({ laser, name, active_from }));
+    if (mine.length > 0) out[loc.id] = mine;
+  }
+  return out;
+}
+
 export async function fetchKarton(id: string): Promise<Karton | null> {
   const { data, error } = await supabase
     .from("kartoni")
     .select(`
       id, number, note,
       client:clients ( id, name, phone, email, gender ),
-      rows:karton_rows ( id, date, location, reservation_id, created_at,
+      rows:karton_rows ( id, date, location, laser, reservation_id, created_at,
         entries:karton_entries ( region, energy_j, frequency_hz, planned ) )
     `)
     .eq("id", id)
@@ -252,8 +289,8 @@ export type KartonActions = {
   saveEnergy: (rowId: string, region: string, energy: number | null, planned: boolean) => Promise<KartonEntry | null>;
   saveNote: (kartonId: string, note: string) => Promise<void>;
   saveClient: (clientId: string, draft: ClientDraft) => Promise<KartonClient>;
-  addRow: (kartonId: string, date: string, location: LocationId, regions: string[]) => Promise<KartonRow>;
-  updateRow: (row: KartonRow, date: string, location: LocationId, regions: string[]) => Promise<KartonRow>;
+  addRow: (kartonId: string, date: string, location: LocationId, laser: number, regions: string[]) => Promise<KartonRow>;
+  updateRow: (row: KartonRow, date: string, location: LocationId, laser: number, regions: string[]) => Promise<KartonRow>;
   deleteRow: (rowId: string) => Promise<void>;
   deleteKarton: (id: string) => Promise<void>;
   mergeKartoni: (keepId: string, dropId: string) => Promise<void>;
@@ -261,7 +298,40 @@ export type KartonActions = {
 };
 
 const ENTRY_COLUMNS = "region, energy_j, frequency_hz, planned";
-const ROW_COLUMNS = `id, date, location, reservation_id, created_at, entries:karton_entries ( ${ENTRY_COLUMNS} )`;
+const ROW_COLUMNS = `id, date, location, laser, reservation_id, created_at, entries:karton_entries ( ${ENTRY_COLUMNS} )`;
+
+type SetLaserResult =
+  | { status: "ok" | "unchanged"; laser: number }
+  | { status: "slot_taken"; clash_name: string; clash_start: string; clash_end: string }
+  | { status: "laser_off" | "inactive" | "not_found" | "forbidden" | "invalid_input" };
+
+/**
+ * A row from a booking changes laser by moving the booking (admin_set_laser,
+ * sql/lasers_phase1.sql), so the card and the calendar never disagree; its
+ * trigger then writes the laser to the row. Returns false when the booking is
+ * cancelled or gone - then the row is the card's own and is changed directly.
+ */
+async function moveBookingLaser(reservationId: string, laser: number): Promise<boolean> {
+  const { data, error } = await supabase.rpc("admin_set_laser", { p_id: reservationId, p_laser: laser });
+  if (error) throw error;
+  const result = data as unknown as SetLaserResult;
+  switch (result.status) {
+    case "ok":
+    case "unchanged":
+      return true;
+    case "inactive":
+    case "not_found":
+      return false;
+    case "slot_taken":
+      throw new KartonError(`Taj laser je tada zauzet: ${result.clash_name}, ${result.clash_start}–${result.clash_end}. Ništa nije promenjeno.`);
+    case "laser_off":
+      throw new KartonError("Taj laser tog dana još nije radio. Ništa nije promenjeno.");
+    case "forbidden":
+      throw new KartonError("Prijava je istekla. Osvežite stranicu i prijavite se ponovo.");
+    default:
+      throw new KartonError("Laser nije promenjen. Ništa nije sačuvano.");
+  }
+}
 
 export const kartonActions: KartonActions = {
   /** Returns the saved cell, or null when clearing it removed it from the row. */
@@ -301,11 +371,11 @@ export const kartonActions: KartonActions = {
     return data as KartonClient;
   },
 
-  async addRow(kartonId, date, location, regions) {
+  async addRow(kartonId, date, location, laser, regions) {
     const { data, error } = await supabase
       .from("karton_rows")
-      .insert({ karton_id: kartonId, date, location })
-      .select("id, date, location, reservation_id, created_at")
+      .insert({ karton_id: kartonId, date, location, laser })
+      .select("id, date, location, laser, reservation_id, created_at")
       .single();
     if (error) throw error;
     const row = data as Omit<KartonRow, "entries">;
@@ -322,17 +392,32 @@ export const kartonActions: KartonActions = {
     return { ...row, entries: (entries ?? []) as KartonEntry[] };
   },
 
-  async updateRow(row, date, location, regions) {
-    if (date !== row.date || location !== row.location) {
-      const { error } = await supabase.from("karton_rows").update({ date, location }).eq("id", row.id);
+  async updateRow(row, date, location, laser, regions) {
+    // First, so a refused laser leaves the whole row as it was.
+    const viaBooking = laser !== row.laser && location === row.location && row.reservation_id !== null
+      && await moveBookingLaser(row.reservation_id, laser);
+    // Moving the booking re-syncs the row from it (date, studio, booked regions),
+    // so the date and studio are written again here; the laser is already on it.
+    if (date !== row.date || location !== row.location || laser !== row.laser) {
+      const { error } = await supabase
+        .from("karton_rows")
+        .update(viaBooking ? { date, location } : { date, location, laser })
+        .eq("id", row.id);
       if (error) throw error;
     }
-    const removed = row.entries.map((e) => e.region).filter((r) => !regions.includes(r));
+    // The cells as they are now - the re-sync may have put a booked region back.
+    let current = row.entries.map((e) => e.region);
+    if (viaBooking) {
+      const { data, error } = await supabase.from("karton_entries").select("region").eq("row_id", row.id);
+      if (error) throw error;
+      current = (data ?? []).map((e) => e.region);
+    }
+    const removed = current.filter((r) => !regions.includes(r));
     if (removed.length > 0) {
       const { error } = await supabase.from("karton_entries").delete().eq("row_id", row.id).in("region", removed);
       if (error) throw error;
     }
-    const added = regions.filter((r) => !row.entries.some((e) => e.region === r));
+    const added = regions.filter((r) => !current.includes(r));
     if (added.length > 0) {
       const { error } = await supabase
         .from("karton_entries")
