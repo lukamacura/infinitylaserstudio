@@ -25,14 +25,14 @@
   min-height: 560px;
 }
 
-/* The video's height budget: the screen minus the logo, headline, subheadline
-   and button around it (~360px on phones, ~420px with the larger desktop
-   type). VslFrame turns it into a max width for its 16:9 frame, so a short
-   screen gets a smaller video instead of a scroll. */
-.pk-vsl { --vsl-h: max(170px, calc(100svh - 360px)); }
+/* The video's height budget: the screen minus the fairy lights, logo,
+   headline, subheadline and button around it (~390px on phones, ~450px with
+   the larger desktop type). VslFrame turns it into a max width for its 16:9
+   frame, so a short screen gets a smaller video instead of a scroll. */
+.pk-vsl { --vsl-h: max(170px, calc(100svh - 390px)); }
 
 @media (min-width: 64rem) {
-  .pk-vsl { --vsl-h: max(240px, calc(100svh - 420px)); }
+  .pk-vsl { --vsl-h: max(240px, calc(100svh - 450px)); }
 }
 
 /* ── Snow ─────────────────────────────────────────────────────────────────────
@@ -60,10 +60,113 @@
   will-change: transform;
 }
 
+/* Inside the order sheet: the same snow, behind the steps instead of over the page. */
+.pk-snow-in {
+  position: absolute;
+  z-index: 0;
+}
+
 @keyframes pkFall {
   from { transform: translate3d(0, -8vh, 0); }
   50%  { transform: translate3d(var(--dx), 50vh, 0); }
   to   { transform: translate3d(0, 108vh, 0); }
+}
+
+/* ── Fairy lights (Garland.tsx) ───────────────────────────────────────────────
+   A wire in swags across the top, bulbs hanging from it. Each bulb's glow is
+   a soft radial disc on a pseudo-element; only its opacity twinkles, so the
+   whole string stays on the compositor. */
+.pk-garland {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: env(safe-area-inset-top, 0px);
+  height: var(--gh, 44px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.pk-garland svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.pk-bulb {
+  position: absolute;
+  width: var(--bw, 7px);
+  height: calc(var(--bw, 7px) * 1.55);
+  margin-left: calc(var(--bw, 7px) / -2);
+  border-radius: 45% 45% 50% 50% / 35% 35% 65% 65%;
+  background: radial-gradient(circle at 38% 30%, #fff 0 16%, var(--c) 58%);
+  rotate: var(--r, 0deg);
+  transform-origin: 50% 0;
+}
+
+/* The little socket on top. */
+.pk-bulb::before {
+  content: "";
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  top: -3px;
+  height: 4px;
+  border-radius: 1px;
+  background: #6E5A45;
+}
+
+.pk-bulb::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: calc(var(--bw, 7px) * 4);
+  height: calc(var(--bw, 7px) * 4);
+  translate: -50% -50%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 75%, transparent), transparent 68%);
+  animation: pkBulb var(--t, 2.6s) ease-in-out var(--delay, 0s) infinite;
+  will-change: opacity;
+}
+
+@keyframes pkBulb {
+  0%, 100% { opacity: 0.3; }
+  50%      { opacity: 1; }
+}
+
+/* ── Baubles (Ornaments.tsx) - hang beside the video on wide screens ──────── */
+.pk-ornament {
+  position: absolute;
+  top: 0;
+  transform-origin: 50% 0;
+  animation: pkSwing var(--t, 5s) ease-in-out var(--delay, 0s) infinite;
+  pointer-events: none;
+}
+
+@keyframes pkSwing {
+  0%, 100% { rotate: -3deg; }
+  50%      { rotate: 3deg; }
+}
+
+/* Gold text that glows (the headline's accent words). drop-shadow, not
+   text-shadow: the text is a clipped gradient, a text-shadow would show
+   through it. Static - an animated filter would repaint every frame. */
+.pk-glow-text {
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+
+/* A static gold glow for small things (slider gifts, progress bar, chips). */
+.pk-glow {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent),
+              0 0 16px 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Inputs light up gold when focused. */
+.pk-input:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent),
+              0 0 18px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 /* ── Sparkles and out-of-focus lights ─────────────────────────────────────── */
@@ -151,16 +254,7 @@
 .pk-step-fwd  { animation: pkStepFwd 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .pk-step-back { animation: pkStepBack 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-/* ── Bonus nudge: pops in whenever its message changes ───────────────────── */
-@keyframes pkPop {
-  0%   { opacity: 0; transform: translateY(8px) scale(0.96); }
-  60%  { opacity: 1; transform: translateY(-2px) scale(1.01); }
-  100% { opacity: 1; transform: none; }
-}
-
-.pk-pop { animation: pkPop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
-
-/* A won bonus glints once. */
+/* ── Bonus track: a won bonus glints once ──────────────────────────────── */
 @keyframes pkWon {
   0%   { transform: scale(1); }
   40%  { transform: scale(1.18); }
@@ -171,7 +265,8 @@
 
 /* ── Amount slider ────────────────────────────────────────────────────────────
    Native range input (touch, keyboard and screen readers for free), restyled:
-   a thick track filled up to the thumb (`--fill`), a big thumb for thumbs. */
+   a thick track filled up to the thumb (`--fill`), a big thumb for thumbs.
+   The filled part glows. */
 .pk-range {
   -webkit-appearance: none;
   appearance: none;
@@ -188,6 +283,7 @@
   height: 8px;
   border-radius: 9999px;
   background: linear-gradient(90deg, var(--accent) var(--fill), color-mix(in srgb, var(--foreground) 12%, transparent) var(--fill));
+  box-shadow: 0 0 12px -2px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .pk-range::-moz-range-track {
@@ -272,10 +368,29 @@
   animation: pkBurst 1.3s cubic-bezier(0.15, 0.7, 0.3, 1) both;
 }
 
+/* ── The voucher's first look (app/poklon/GiftReveal.tsx) ─────────────────── */
+/* The wrapped box nudges now and then, asking to be opened. */
+@keyframes pkNudge {
+  0%, 70%, 100% { transform: rotate(0deg) scale(1); }
+  76% { transform: rotate(-4deg) scale(1.03); }
+  82% { transform: rotate(4deg) scale(1.03); }
+  88% { transform: rotate(-2deg) scale(1.01); }
+}
+.pk-unwrap { animation: pkNudge 3.2s ease-in-out infinite; transform-origin: 50% 80%; }
+
+/* Opened: the voucher rises into place. */
+@keyframes pkRise {
+  from { opacity: 0; transform: translateY(28px) scale(0.97); }
+  to   { opacity: 1; transform: none; }
+}
+.pk-reveal > :not(.pk-confetti) { animation: pkRise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
   .pk-snow { display: none; }
   .pk-twinkle, .pk-bokeh, .pk-box-lid, .pk-box-spill, .pk-box-float,
-  .pk-pop, .pk-won, .pk-confetti, .pk-step-fwd, .pk-step-back { animation: none !important; }
+  .pk-won, .pk-confetti, .pk-step-fwd, .pk-step-back, .pk-ornament,
+  .pk-unwrap, .pk-reveal > * { animation: none !important; }
+  .pk-bulb::after { animation: none; opacity: 0.75; }
   .pk-confetti { display: none; }
   .pk-sheet { transition: opacity 0.2s linear; }
 }

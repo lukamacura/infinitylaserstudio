@@ -1,15 +1,31 @@
 -- Infinity paketići (/paketici) - orders for the New Year gift box.
--- Additive: one new table and three functions; nothing existing is touched.
+-- Additive: one new table and four functions; nothing existing is touched.
 --
 -- Orders come in only through app/api/paketici, which recomputes the price
 -- from service_prices and calls create_gift_order with the service-role key.
 -- The browser can read just how many boxes are left (gift_orders_stock).
 -- Admins can read and update orders (status, paid) through their session.
+--
+-- Every box gets a code (gift_code) - the QR on the thank-you screen, in the
+-- email and on the voucher page /poklon/<code>. 10 characters without look-
+-- alikes (no 0/O, 1/I); mirrored in lib/paketici.ts (GIFT_CODE_RE).
+
+create or replace function public.gift_code()
+returns text language sql volatile set search_path = public, extensions as $$
+  select string_agg(substr('23456789ABCDEFGHJKLMNPQRSTUVWXYZ', (get_byte(r.b, i) % 32) + 1, 1), '' order by i)
+  from (select extensions.gen_random_bytes(10) as b) r, generate_series(0, 9) as i;
+$$;
+
+-- Only used as the column default, inside create_gift_order (runs as owner).
+revoke all on function public.gift_code() from public, anon, authenticated;
 
 create table if not exists public.gift_orders (
   id              uuid primary key default gen_random_uuid(),
   -- "Paketić br. 7" - the number the buyer is told.
   order_no        integer generated always as identity unique,
+  -- The QR / voucher code (/poklon/<code>).
+  code            text not null unique default public.gift_code()
+                  check (code ~ '^[2-9A-HJ-NP-Z]{10}$'),
   created_at      timestamptz not null default now(),
   status          text not null default 'nova'
                   check (status in ('nova', 'potvrdjena', 'poslata', 'preuzeta', 'otkazana')),
@@ -66,11 +82,12 @@ grant execute on function public.gift_orders_stock() to anon, authenticated, ser
 -- count-then-insert one step, so two orders at the same moment can't both
 -- take the 50th box. Raises 'sold_out' when none are left.
 create or replace function public.create_gift_order(p jsonb)
-returns table (order_no integer, remaining integer)
+returns table (order_no integer, remaining integer, code text)
 language plpgsql security definer set search_path = public as $$
 declare
   v_taken integer;
   v_no    integer;
+  v_code  text;
 begin
   perform pg_advisory_xact_lock(hashtext('gift_orders_limit'));
   select count(*) into v_taken from public.gift_orders where status <> 'otkazana';
@@ -92,9 +109,9 @@ begin
     nullif(p->>'address', ''), nullif(p->>'city', ''), nullif(p->>'postal_code', ''),
     nullif(p->>'delivery_note', '')
   )
-  returning gift_orders.order_no into v_no;
+  returning gift_orders.order_no, gift_orders.code into v_no, v_code;
 
-  return query select v_no, (public.gift_orders_limit() - v_taken - 1)::integer;
+  return query select v_no, (public.gift_orders_limit() - v_taken - 1)::integer, v_code;
 end;
 $$;
 

@@ -402,6 +402,56 @@ export type Database = {
         }
         Relationships: []
       }
+      /** Lista čekanja (sql/waitlist.sql) - written by public_join_waitlist only. */
+      waitlist: {
+        Row: {
+          id: string
+          location: string
+          customer_name: string
+          customer_email: string
+          customer_phone: string
+          customer_note: string | null
+          service_ids: string[]
+          promo_code: string | null
+          notes: string | null
+          services: Json
+          list_price: number | null
+          dates: string[]
+          from_min: number
+          to_min: number
+          status: string
+          reservation_id: string | null
+          booked_at: string | null
+          booked_date: string | null
+          booked_time: string | null
+          booked_returning: boolean | null
+          skip_reason: string | null
+          notify_claimed_at: string | null
+          notify_attempts: number
+          notified_at: string | null
+          notify_error: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          location: string
+          customer_name: string
+          customer_email: string
+          customer_phone: string
+          service_ids: string[]
+          dates: string[]
+          from_min: number
+          to_min: number
+        }
+        Update: {
+          status?: string
+          skip_reason?: string | null
+          notified_at?: string | null
+          notify_error?: string | null
+        }
+        Relationships: []
+      }
       service_prices: {
         Row: {
           location: string
@@ -689,8 +739,38 @@ export type Database = {
         Returns: { stage: string; sessions: number }[]
       }
       bundle_sessions_left: { Args: { p_email: string; p_code: string; p_location?: string }; Returns: number }
+      /** A gift box by its code, for the booking form (sql/paketici_redeem.sql) - read with lib/giftPromo.ts. */
+      gift_voucher_state: { Args: { p_code: string }; Returns: Json }
       /** Months ("YYYY-MM") in the booking window whose packages are full (sql/bundle_capacity.sql). */
       public_bundle_closed_months: { Args: { p_location: string }; Returns: string[] }
+      /** ok (id, already?) | invalid_input | too_many - sql/waitlist.sql */
+      public_join_waitlist: {
+        Args: {
+          p_location: string
+          p_name: string
+          p_email: string
+          p_phone: string
+          p_customer_note: string | null
+          p_service_ids: string[]
+          p_promo_code: string | null
+          p_notes: string | null
+          p_services: Json
+          p_list_price: number | null
+          p_dates: string[]
+          p_from_min: number
+          p_to_min: number
+        }
+        Returns: Json
+      }
+      /** Service role only: the waitlist bookings still owed their email. */
+      waitlist_claim_notifications: {
+        Args: { p_limit?: number }
+        Returns: {
+          id: string; reservation_id: string | null; customer_email: string | null;
+          res_date: string | null; res_start: string | null; res_status: string | null;
+          services: Json; list_price: number | null; booked_returning: boolean
+        }[]
+      }
       public_create_booking: {
         Args: {
           p_id: string

@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Caveat } from "next/font/google";
 import { Lock, Snowflake } from "lucide-react";
 import "./paketici.css";
 import Snow from "./Snow";
+import Garland from "./Garland";
+import Ornaments from "./Ornaments";
 import VslFrame from "./VslFrame";
 import LandingCta from "./LandingCta";
 import { unlockPaketici } from "./actions";
@@ -43,6 +46,19 @@ export const metadata: Metadata = {
   },
 };
 
+/** Days left to New Year in December (Belgrade time) - "29 dana"; null otherwise. */
+function newYearCountdown(now = new Date()): string | null {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Belgrade", year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(now)
+    .split("-")
+    .map(Number);
+  const [y, m, d] = parts;
+  if (m !== 12) return null;
+  const days = Math.round((Date.UTC(y + 1, 0, 1) - Date.UTC(y, m - 1, d)) / 86_400_000);
+  const word = days % 10 === 1 && days % 100 !== 11 ? "dan" : "dana";
+  return `${days} ${word}`;
+}
+
 /**
  * One screen: headline, Branka's video (16:9), one button. The button opens
  * the order as steps (GiftFlow). The video is as wide as the column but never
@@ -59,13 +75,18 @@ export default async function PaketiciPage({ searchParams }: { searchParams: Pro
   // the last good version of the page online (same as /cenovnik).
   if (!catalog || catalog.zenska.length === 0) throw new Error("paketici: prices could not be loaded");
   const initialStock = { total: stock?.total ?? GIFT_LIMIT, remaining: stock?.remaining ?? null };
+  // Computed per request - fine while the password keeps this page dynamic;
+  // give the page a daily revalidate once it is cached.
+  const countdown = newYearCountdown();
 
   return (
     <main className={`pk ${caveat.variable} relative`}>
       <Snow />
 
-      <section className="pk-screen relative flex flex-col overflow-hidden px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <section className="pk-screen relative flex flex-col overflow-hidden px-5 pt-[calc(env(safe-area-inset-top)+2.6rem)] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <Lights />
+        <Garland />
+        <Ornaments />
 
         {/* Logo + the occasion */}
         <header className="relative mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between">
@@ -73,8 +94,11 @@ export default async function PaketiciPage({ searchParams }: { searchParams: Pro
             <Image src="/brand/logo.webp" alt="" width={32} height={32} className="h-8 w-auto" priority />
             <span className="font-playfair text-[15px] tracking-[0.18em] text-accent">INFINITY</span>
           </Link>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/8 px-3 py-1 font-poppins text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">
-            <Snowflake size={12} /> Nova godina
+          <span className="pk-glow inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-3 py-1 font-poppins text-[11px] font-semibold text-accent">
+            <Snowflake size={12} />
+            {countdown
+              ? <span><span className="hidden min-[400px]:inline">Još </span>{countdown} do Nove godine</span>
+              : "Srećna Nova godina"}
           </span>
         </header>
 
@@ -83,7 +107,7 @@ export default async function PaketiciPage({ searchParams }: { searchParams: Pro
         <div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-5 py-4 text-center lg:gap-7">
           <div>
             <h1 className="font-playfair text-[2rem] leading-[1.08] text-foreground sm:text-[2.6rem] lg:text-[3.4rem]">
-              Ne znaš šta da <span className="metal-text">joj kupiš?</span>
+              Ne znaš šta da <span className="metal-text pk-glow-text">joj kupiš?</span>
             </h1>
             <p className="mx-auto mt-2 max-w-sm font-poppins text-[14px] leading-snug text-foreground/70 sm:max-w-lg sm:text-base lg:mt-3 lg:text-lg">
               Ako ne znaš šta tvoja devojka želi, pogledaj ovo - pa joj pokloni premium kutiju sa voucherom za lasersku epilaciju, spremnu za ispod jelke.
@@ -101,10 +125,12 @@ export default async function PaketiciPage({ searchParams }: { searchParams: Pro
 function PasswordGate({ wrong }: { wrong: boolean }) {
   return (
     <main className="pk relative">
+      <Snow />
       <section className="pk-screen relative flex flex-col items-center justify-center overflow-hidden px-5">
         <Lights />
+        <Garland />
         <form action={unlockPaketici} className="relative flex w-full max-w-xs flex-col items-center text-center">
-          <span className="flex h-14 w-14 items-center justify-center rounded-full metal">
+          <span className="glow-halo relative flex h-14 w-14 items-center justify-center rounded-full metal" style={{ "--glow": "var(--accent)" } as CSSProperties}>
             <Lock size={22} />
           </span>
           <h1 className="mt-4 font-playfair text-[1.75rem] leading-tight text-foreground">Infinity paketić</h1>
@@ -117,12 +143,16 @@ function PasswordGate({ wrong }: { wrong: boolean }) {
             autoComplete="current-password"
             autoFocus
             required
-            className={`mt-5 h-12 w-full rounded-xl border bg-foreground/[0.04] px-4 text-center font-poppins text-[16px] text-foreground outline-none focus:border-accent ${
+            className={`pk-input mt-5 h-12 w-full rounded-xl border bg-foreground/[0.04] px-4 text-center font-poppins text-[16px] text-foreground outline-none focus:border-accent ${
               wrong ? "border-red-400/70" : "border-foreground/15"
             }`}
           />
           {wrong && <p className="mt-2 font-poppins text-[13px] text-red-300">Pogrešna šifra.</p>}
-          <button type="submit" className="metal mt-4 h-12 w-full rounded-full font-poppins text-[15px] font-semibold tracking-widest cursor-pointer">
+          <button
+            type="submit"
+            className="glow-halo metal relative mt-4 h-12 w-full rounded-full font-poppins text-[15px] font-semibold tracking-widest cursor-pointer"
+            style={{ "--glow": "var(--accent)" } as CSSProperties}
+          >
             UĐI
           </button>
         </form>

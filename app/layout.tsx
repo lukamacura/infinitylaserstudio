@@ -105,6 +105,10 @@ export default function RootLayout({
               ${CLARITY_ID ? `w.clarity=w.clarity||function(){(w.clarity.q=w.clarity.q||[]).push(arguments)};` : ""}
               ${GADS_ID ? `w.dataLayer=w.dataLayer||[];w.gtag=function(){w.dataLayer.push(arguments)};gtag('js',new Date());gtag('config','${GADS_ID}');` : ""}
 
+              /* A gift box's voucher (/poklon/<code>): its address is the key to
+                 the box - it never goes to Meta, Clarity or Google. */
+              if(w.location.pathname.indexOf('/poklon/')===0)return;
+
               var done=false, evts=['scroll','pointerdown','keydown','touchstart'];
               function add(src){var t=d.createElement('script');t.async=true;t.src=src;d.head.appendChild(t);}
               function load(){

@@ -7,7 +7,7 @@
 // Everything is at full price - no package discount. The only extra is one free
 // treatment that grows with the size of the gift (see BONUS_LADDER).
 
-import { applyComboRules } from "./pricing";
+import { applyComboRules, COMBO_RULES } from "./pricing";
 
 export type GiftVersion = "zenska" | "muska";
 export type GiftMode = "iznos" | "regije" | "paket";
@@ -92,17 +92,6 @@ export function tierForAmount(amount: number): Tier {
   return t;
 }
 
-/** The next bonus step above `n` treatments, or null at the top. */
-export function nextSessionTier(n: number): { tier: 3 | 6 | 8; missing: number } | null {
-  for (const t of PACKAGE_SIZES) if (n < t) return { tier: t, missing: t - n };
-  return null;
-}
-
-/** The next bonus step above `amount`, or null at the top. */
-export function nextAmountTier(amount: number): { tier: 3 | 6 | 8; min: number; missing: number } | null {
-  for (const s of AMOUNT_TIERS) if (amount < s.min) return { ...s, missing: s.min - amount };
-  return null;
-}
 
 // ── Treatments ────────────────────────────────────────────────────────────────
 
@@ -121,13 +110,28 @@ export interface Bonus {
   label: string;
   /** Regular price of that treatment; null when the database has none. */
   value: number | null;
+  /**
+   * The regions a booking with it must hold - a combo ("Nausnice i brada")
+   * as its parts, since the booking form prices combos by itself. Empty when
+   * the list has no such treatment.
+   */
+  ids: string[];
 }
 
 export function bonusFor(version: GiftVersion, tier: Tier, services: GiftService[]): Bonus | null {
   if (tier === 0) return null;
   const b = BONUS_LADDER[version][tier];
   const svc = services.find((s) => s.name.trim().toLowerCase() === b.service);
-  return { tier, label: b.label, value: svc?.price ?? null };
+  return { tier, label: b.label, value: svc?.price ?? null, ids: bonusRegionIds(b.service, services) };
+}
+
+function bonusRegionIds(service: string, services: GiftService[]): string[] {
+  const rule = COMBO_RULES.find((r) => r.comboKey === service);
+  const parts = rule ? rule.parts : [service];
+  const pickable = services.filter((s) => !isCombo(s.name));
+  const ids = parts.map((part) =>
+    (pickable.find((s) => lc(s.name.trim()) === part) ?? (rule ? pickable.find((s) => lc(s.name).includes(part)) : undefined))?.id);
+  return ids.every((id): id is string => !!id) ? ids : [];
 }
 
 // Same region rules as the booking modal (components/booking/shared.tsx) -
@@ -203,6 +207,8 @@ export type GiftQuote =
       sessions: number | null;
       perSession: number | null;
       regions: string[];
+      /** The picked regions' ids - a booking with the box must hold them all. */
+      regionIds: string[];
     }
   | { ok: false; reason: "amount" | "regions" | "sessions" | "min" };
 
@@ -217,7 +223,7 @@ export function quoteGift(sel: GiftSelection, services: GiftService[]): GiftQuot
     const tier = tierForAmount(amount);
     return {
       ok: true, total: amount, tier, bonus: bonusFor(sel.version, tier, services),
-      sessions: null, perSession: null, regions: [],
+      sessions: null, perSession: null, regions: [], regionIds: [],
     };
   }
 
@@ -237,7 +243,7 @@ export function quoteGift(sel: GiftSelection, services: GiftService[]): GiftQuot
   const tier = tierForSessions(n);
   return {
     ok: true, total, tier, bonus: bonusFor(sel.version, tier, services),
-    sessions: n, perSession, regions: names,
+    sessions: n, perSession, regions: names, regionIds: known,
   };
 }
 
@@ -248,6 +254,57 @@ export function describeGift(mode: GiftMode, q: Extract<GiftQuote, { ok: true }>
   return mode === "paket"
     ? `Paket ${q.sessions} tretmana: ${what}`
     : `${what} × ${q.sessions} ${treatmentsWord(q.sessions ?? 0)}`;
+}
+
+// ── The box's code (QR) ───────────────────────────────────────────────────────
+// Every order gets one (sql/paketici.sql, gift_code): 10 characters with no
+// look-alikes. The QR holds the voucher page's address, so a phone camera
+// opens it and a USB scanner at the till types it into whatever is focused.
+
+export const GIFT_CODE_RE = /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$/;
+
+/** "abcde-7km9q" → "ABCDE7KM9Q"; null when it can't be a code. */
+export function normalizeGiftCode(raw: string): string | null {
+  const c = raw.replace(/[\s-]/g, "").toUpperCase();
+  return GIFT_CODE_RE.test(c) ? c : null;
+}
+
+/** "ABCDE7KM9Q" → "ABCDE-7KM9Q", easier to read out over the phone. */
+export function formatGiftCode(code: string): string {
+  return `${code.slice(0, 5)}-${code.slice(5)}`;
+}
+
+/** The voucher page and its QR image (relative - prefix SITE_URL for emails). */
+export const voucherPath = (code: string) => `/poklon/${code}`;
+export const voucherQrPath = (code: string) => `/poklon/${code}/qr`;
+/** The gift card picture (lib/server/giftCard.tsx); `download` asks the browser to save it. */
+export const voucherImagePath = (code: string, download = false) =>
+  `/poklon/${code}/slika${download ? "?preuzmi=1" : ""}`;
+/** What the saved picture is called on the phone. */
+export const voucherImageName = (code: string) => `Infinity-paketic-${formatGiftCode(code)}.png`;
+
+// ── Who it is from ────────────────────────────────────────────────────────────
+// The recipient reads "Marko ti je poklonio" / "Ana ti je poklonila". The buyer
+// picks the word at the dedication step - a name alone doesn't tell.
+
+export const FROM_NAME_MAX = 40;
+
+/** "Marko Marković" → "Marko". */
+export function firstWord(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? "";
+}
+
+/** "Marko ti je poklonio" - without a name, "Stigao ti je". */
+export function giftFromLine(name: string | null | undefined, female: boolean): string {
+  const n = (name ?? "").trim();
+  return n ? `${n} ti je ${female ? "poklonila" : "poklonio"}` : "Stigao ti je";
+}
+
+/** The box's contents in two lines: "Noge + Intima" / "6 tretmana laserske epilacije". */
+export function giftContents(mode: GiftMode, total: number, regions: string[], sessions: number | null): { what: string; sub: string } {
+  return mode === "iznos"
+    ? { what: formatRsd(total), sub: "za laserske tretmane po izboru" }
+    : { what: regions.join(" + "), sub: `${sessions ?? ""} ${treatmentsWord(sessions ?? 0)} laserske epilacije` };
 }
 
 // ── Words ─────────────────────────────────────────────────────────────────────

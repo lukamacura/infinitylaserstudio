@@ -3,6 +3,11 @@ import type { NextConfig } from "next";
 const PRIVATE_PAGES = ["/admin", "/kartoni", "/finances", "/stats", "/fnl"];
 
 const nextConfig: NextConfig = {
+  // The gift card picture (lib/server/giftCard.tsx) reads its fonts from disk.
+  outputFileTracingIncludes: {
+    "/poklon/[code]/slika": ["./lib/server/fonts/*.ttf"],
+    "/api/paketici": ["./lib/server/fonts/*.ttf"],
+  },
   images: {
     formats: ["image/avif", "image/webp"],
     qualities: [65, 70, 75],

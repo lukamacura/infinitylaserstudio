@@ -1,6 +1,8 @@
 /**
  * Falling snow over the whole page - plain CSS (paketici.css), no JS. The
  * flakes come from a fixed seed, so server and browser draw the same sky.
+ * `contained`: fewer, fainter flakes behind the content of a box (the order
+ * sheet) instead of over the page.
  */
 const COUNT = 26;
 
@@ -29,10 +31,11 @@ const FLAKES = Array.from({ length: COUNT }, (_, i) => {
   } as React.CSSProperties;
 });
 
-export default function Snow() {
+export default function Snow({ contained = false }: { contained?: boolean }) {
+  const flakes = contained ? FLAKES.slice(0, 14) : FLAKES;
   return (
-    <div className="pk-snow" aria-hidden="true">
-      {FLAKES.map((style, i) => (
+    <div className={`pk-snow ${contained ? "pk-snow-in opacity-60" : ""}`} aria-hidden="true">
+      {flakes.map((style, i) => (
         <span key={i} className="pk-flake" style={style} />
       ))}
     </div>

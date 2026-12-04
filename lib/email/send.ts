@@ -18,6 +18,13 @@ export async function sendClientEmail(opts: {
   idempotencyKey: string;
   /** For the logs: "[reservation-move]" … */
   tag: string;
+  /** false: no hidden copy to the studio (BOOKING_NOTIFY_EMAIL). Default true. */
+  copyStudio?: boolean;
+  /**
+   * Files sent with the email. With `contentId` the HTML shows it in place
+   * as <img src="cid:…"> - nothing to load from the internet.
+   */
+  attachments?: { filename: string; content: Buffer; contentType: string; contentId?: string }[];
 }): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   const from   = process.env.RESEND_FROM;
@@ -25,7 +32,7 @@ export async function sendClientEmail(opts: {
     console.error(`${opts.tag} RESEND_API_KEY / RESEND_FROM not set - email NOT sent`);
     return false;
   }
-  const notify = process.env.BOOKING_NOTIFY_EMAIL;
+  const notify = opts.copyStudio === false ? undefined : process.env.BOOKING_NOTIFY_EMAIL;
   const body = JSON.stringify({
     from,
     to: [opts.to],
@@ -34,6 +41,16 @@ export async function sendClientEmail(opts: {
     subject: opts.subject,
     html: opts.html,
     text: opts.text,
+    ...(opts.attachments?.length
+      ? {
+          attachments: opts.attachments.map((a) => ({
+            filename: a.filename,
+            content: a.content.toString("base64"),
+            content_type: a.contentType,
+            ...(a.contentId ? { content_id: a.contentId } : {}),
+          })),
+        }
+      : {}),
   });
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -46,7 +63,8 @@ export async function sendClientEmail(opts: {
           "Idempotency-Key": opts.idempotencyKey,
         },
         body,
-        signal: AbortSignal.timeout(5000),
+        // Longer with pictures attached - more to upload.
+        signal: AbortSignal.timeout(opts.attachments?.length ? 15000 : 5000),
       });
       if (res.ok) return true;
       console.error(`${opts.tag} Resend responded with ${res.status} (attempt ${attempt}/${ATTEMPTS}):`,
