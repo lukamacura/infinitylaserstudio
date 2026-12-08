@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Calendar, NotebookPen, PhoneCall, Wallet, BarChart3, Filter, LogOut } from "lucide-react";
+import { Calendar, NotebookPen, PhoneCall, Wallet, BarChart3, Filter, BellRing, MessagesSquare, LogOut } from "lucide-react";
 import AdminLocationSwitch from "@/components/AdminLocationSwitch";
 import type { LocationId } from "@/lib/locations";
 import { fetchUpitiOpenCount } from "@/lib/upiti";
@@ -14,6 +14,8 @@ const PAGES = [
   { key: "finances", href: "/finances", label: "Finansije",  Icon: Wallet    },
   { key: "stats",    href: "/stats",    label: "Statistike", Icon: BarChart3 },
   { key: "fnl",      href: "/fnl",      label: "Funnel",     Icon: Filter    },
+  { key: "obavestenja", href: "/obavestenja", label: "Poruke", Icon: BellRing },
+  { key: "zajednica", href: "/zajednica", label: "Zajednica", Icon: MessagesSquare },
 ] as const;
 
 export type AdminPageKey = (typeof PAGES)[number]["key"];

@@ -452,6 +452,74 @@ export type Database = {
         }
         Relationships: []
       }
+      /** Mobilna aplikacija (sql/mobile_app.sql): klijentkinja → njen klijent. Samo kroz app_* funkcije. */
+      app_accounts: {
+        Row: {
+          user_id: string
+          name: string
+          client_id: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          name: string
+          client_id?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          name?: string
+          client_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      /** Expo push tokeni telefona sa aplikacijom (sql/mobile_app.sql). */
+      app_push_tokens: {
+        Row: {
+          token: string
+          user_id: string
+          platform: string
+          created_at: string
+          last_seen_at: string
+        }
+        Insert: {
+          token: string
+          user_id: string
+          platform?: string
+          created_at?: string
+          last_seen_at?: string
+        }
+        Update: {
+          user_id?: string
+          platform?: string
+          last_seen_at?: string
+        }
+        Relationships: []
+      }
+      /** Šta je kome poslato (sql/mobile_app.sql); user_id null = poruka svima. */
+      app_push_log: {
+        Row: {
+          id: number
+          user_id: string | null
+          kind: string
+          ref: string
+          note: string | null
+          sent_at: string
+        }
+        Insert: {
+          user_id?: string | null
+          kind: string
+          ref: string
+          note?: string | null
+          sent_at?: string
+        }
+        Update: {
+          note?: string | null
+        }
+        Relationships: []
+      }
       service_prices: {
         Row: {
           location: string
@@ -770,6 +838,32 @@ export type Database = {
           res_date: string | null; res_start: string | null; res_status: string | null;
           services: Json; list_price: number | null; booked_returning: boolean
         }[]
+      }
+      /** Mobilna aplikacija (sql/mobile_app.sql) - pozivaju se iz ILS/infinity-app. */
+      app_me: { Args: Record<string, never>; Returns: Json }
+      app_save_name: { Args: { p_name: string }; Returns: Json }
+      app_treatments: { Args: Record<string, never>; Returns: Json }
+      app_register_push: { Args: { p_token: string; p_platform?: string }; Returns: boolean }
+      app_unregister_push: { Args: { p_token: string }; Returns: undefined }
+      /** Admin only: telefoni, nalozi, poslednje poruke svima. */
+      app_push_stats: { Args: Record<string, never>; Returns: Json }
+      /** Service role only: poruke na redu, već upisane u app_push_log. */
+      app_push_claim: {
+        Args: { p_kind: string; p_limit?: number }
+        Returns: { token: string; user_id: string; ref: string; title: string; body: string; data: Json }[]
+      }
+      /** Zajednica u aplikaciji (sql/app_community.sql): čita i reaguje svako prijavljen, piše samo admin. */
+      app_community_feed: { Args: { p_before?: string | null; p_limit?: number }; Returns: Json }
+      app_community_react: { Args: { p_post: string; p_emoji: string }; Returns: Json }
+      admin_community_posts: { Args: { p_limit?: number }; Returns: Json }
+      admin_community_post: { Args: { p_body: string }; Returns: Json }
+      admin_community_delete: { Args: { p_id: string }; Returns: Json }
+      /** VIP preporuka (sql/app_referrals.sql): kod u aplikaciji, prijava drugarice na /preporuka/<kod>. */
+      app_referral: { Args: Record<string, never>; Returns: Json }
+      referral_public: { Args: { p_code: string }; Returns: Json }
+      referral_claim: {
+        Args: { p_code: string; p_name: string; p_phone: string; p_email?: string | null; p_location?: string | null }
+        Returns: Json
       }
       public_create_booking: {
         Args: {
