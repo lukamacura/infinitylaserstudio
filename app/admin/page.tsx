@@ -21,11 +21,11 @@ import AdminHeader from "@/components/AdminHeader";
 import AdminLaserSwitch from "@/components/AdminLaserSwitch";
 import { useAdminAuth } from "@/lib/adminAuth";
 import { useAdminLaser, useAdminLocation } from "@/lib/adminLocation";
-import { locationTheme, type LocationId } from "@/lib/locations";
+import { getLocation, locationTheme, type LocationId } from "@/lib/locations";
 import { fetchPriceRows, PriceBook } from "@/lib/prices";
 import type { ReservationStatus, Json } from "@/lib/database.types";
 import {
-  fetchAvailability, resolveWindows, laserHours, weekdayOf, EMPTY_AVAILABILITY,
+  fetchAvailability, resolveWindows, laserHours, weekdayOf, EMPTY_AVAILABILITY, PUBLIC_HORIZON_DAYS,
   type AvailabilityData, type LaserHours,
 } from "@/lib/availability";
 import { SINGLE_LASER, laserLabel } from "@/lib/lasers";
@@ -252,6 +252,17 @@ function fmtShort(d: Date) {
 
 function fmtFull(d: Date) {
   return `${SR_DAYS_LONG[d.getDay() === 0 ? 6 : d.getDay() - 1]}, ${d.getDate()}. ${SR_MONTHS[d.getMonth()]}. ${d.getFullYear()}`;
+}
+
+/** The last day from `fromStr` on that the studio works, by its date exceptions; null when none is open. */
+function lastOpenDay(data: AvailabilityData, fromStr: string): string | null {
+  let last: string | null = null;
+  for (const h of Object.values(data.hours)) {
+    for (const date of Object.keys(h.overrides)) {
+      if (date >= fromStr && (!last || date > last) && resolveWindows(date, data)) last = date;
+    }
+  }
+  return last;
 }
 
 // ── Positioning helpers ───────────────────────────────────────────────────────
@@ -533,18 +544,29 @@ export default function AdminPage() {
   /** The laser whose working hours are shown and edited (Laser 1 in a one-laser studio). */
   const hoursLaser   = viewLaser ?? studioLasers[0]?.laser ?? 1;
   const hours        = laserHours(availability, hoursLaser);
+  /**
+   * False in a studio without default hours (Sombor): no weekly template -
+   * every day is closed until it is opened in the calendar.
+   */
+  const weeklyHours  = getLocation(location).weeklyHours;
 
-  /** This laser's most common open hours - what a day switched on starts with. */
+  /**
+   * This laser's most common open hours - what a day switched on starts with.
+   * Taken from the weekly template, or from the days opened by hand when the
+   * template has none open (a studio without default hours).
+   */
   const usualWindows = useMemo<BusinessWindow[]>(() => {
-    const seen = new Map<string, { windows: BusinessWindow[]; n: number }>();
-    for (const w of hours.template) {
-      if (!w || w.length === 0) continue;
-      const key = JSON.stringify(w);
-      seen.set(key, { windows: w, n: (seen.get(key)?.n ?? 0) + 1 });
-    }
-    const top = [...seen.values()].sort((a, b) => b.n - a.n)[0];
-    return top?.windows ?? [{ start: 14 * 60, end: 20 * 60 }];
-  }, [hours.template]);
+    const count = (list: BusinessWindow[][]) => {
+      const seen = new Map<string, { windows: BusinessWindow[]; n: number }>();
+      for (const w of list) {
+        if (!w || w.length === 0) continue;
+        const key = JSON.stringify(w);
+        seen.set(key, { windows: w, n: (seen.get(key)?.n ?? 0) + 1 });
+      }
+      return [...seen.values()].sort((a, b) => b.n - a.n)[0]?.windows;
+    };
+    return count(hours.template) ?? count(Object.values(hours.overrides)) ?? [{ start: 14 * 60, end: 20 * 60 }];
+  }, [hours.template, hours.overrides]);
 
 
   const [weekStart, setWeekStart]         = useState<Date>(() => getMonday(new Date()));
@@ -2343,6 +2365,7 @@ export default function AdminPage() {
               </div>
             </div>
 
+            {weeklyHours ? (<>
             <div className="mb-5">
               <h2 className="text-lg font-bold font-playfair">
                 Nedeljni šablon radnog vremena{viewLaserInfo ? ` · ${laserLabel(viewLaserInfo)}` : ""}
@@ -2391,6 +2414,36 @@ export default function AdminPage() {
                 );
               })}
             </div>
+            </>) : (() => {
+              // No default hours (Sombor): the staff work shifts and open each day by hand.
+              const lastOpen = lastOpenDay(availability, todayStr);
+              const coveredTo = toDateStr(addDays(now, PUBLIC_HORIZON_DAYS - 1));
+              return (
+                <div>
+                  <h2 className="text-lg font-bold font-playfair">Radno vreme</h2>
+                  <div className="mt-3 rounded-2xl border border-foreground/8 bg-surface p-4 shadow-sm space-y-3">
+                    <p className="text-sm font-poppins text-foreground/82 leading-relaxed">
+                      {getLocation(location).name} nema podrazumevano radno vreme: svaki dan je zatvoren dok ga ne otvoriš.
+                      Dan otvaraš klikom na njegovo zaglavlje u kalendaru - tu biraš radno vreme i ko radi.
+                    </p>
+                    <p className="text-xs font-poppins text-foreground/64 leading-relaxed">
+                      Dogovor: termini su uvek otvoreni bar dve nedelje unapred.
+                    </p>
+                    <p className="text-[13px] font-bold font-poppins text-foreground">
+                      {lastOpen
+                        ? <>Otvoreno do: <span className="text-accent">{fmtFull(new Date(`${lastOpen}T00:00:00`))}</span></>
+                        : "Nijedan dan još nije otvoren."}
+                    </p>
+                    {(!lastOpen || lastOpen < coveredTo) && (
+                      <p className="flex items-start gap-1.5 text-[12px] font-semibold font-poppins text-amber-300 leading-snug">
+                        <AlertTriangle size={14} className="shrink-0 mt-px" />
+                        Otvori dane bar do {fmtFull(new Date(`${coveredTo}T00:00:00`))}.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -2497,7 +2550,7 @@ export default function AdminPage() {
                       <span className="text-[11px] font-medium font-poppins text-foreground/60 truncate">
                         {mobileDay.activeCount} {srPlural(mobileDay.activeCount, "termin", "termina", "termina")}
                         {mobileDay.staffNames.length > 0 ? ` · ${mobileDay.staffNames.join(", ")}` : ""}
-                        {mobileDay.hasOverride && <span className="text-rose font-bold"> · izuzetak</span>}
+                        {weeklyHours && mobileDay.hasOverride && <span className="text-rose font-bold"> · izuzetak</span>}
                       </span>
                     </div>
                     <button
@@ -2551,7 +2604,7 @@ export default function AdminPage() {
                           {day.activeCount > 0
                             ? `${day.activeCount} ${srPlural(day.activeCount, "termin", "termina", "termina")}`
                             : "bez termina"}
-                          {day.hasOverride && <span className="text-rose font-bold"> · izuzetak</span>}
+                          {weeklyHours && day.hasOverride && <span className="text-rose font-bold"> · izuzetak</span>}
                         </span>
                       </button>
                     );
@@ -3316,7 +3369,11 @@ export default function AdminPage() {
 
             <div className="px-5 sm:px-6 py-5 sm:py-6 space-y-4">
               <p className="text-[11px] font-poppins text-foreground/64 leading-relaxed">
-                {overrideIsException
+                {!weeklyHours
+                  ? overrideIsException
+                    ? "Ovaj dan je podešen ručno. Izmeni ga ili ga zatvori."
+                    : `${getLocation(location).name} nema podrazumevano radno vreme - dan je zatvoren dok ga ovde ne otvoriš.`
+                  : overrideIsException
                   ? "Ovaj dan ima poseban raspored (izuzetak). Izmeni ga ili ga vrati na nedeljni šablon."
                   : "Ovaj dan prati nedeljni šablon. Sve što ovde promeniš postaje izuzetak samo za ovaj datum."}
               </p>
@@ -3353,7 +3410,7 @@ export default function AdminPage() {
                     onClick={() => clearOverride(overrideDate)}
                     className="h-12 px-4 rounded-2xl bg-foreground/4 border border-foreground/10 text-foreground/76 text-[11px] font-bold tracking-widest font-poppins uppercase hover:bg-foreground/8 transition-all active:scale-95 cursor-pointer flex items-center gap-1.5"
                   >
-                    <RotateCcw size={14} /> Default
+                    {weeklyHours ? <><RotateCcw size={14} /> Default</> : <><X size={14} /> Zatvori</>}
                   </button>
                 )}
               </div>
