@@ -860,6 +860,7 @@ async function sheetPrice(ctx: ToolContext, id: string) {
     : d === "gift" ? { kind: "gift" }
     : d === "promo" ? { kind: "promo" }
     : d === "bundle_redeem" ? { kind: "redeem" }
+    : d === "poklon" ? { kind: "poklon" }
     : d === "bundle" && sheet.bundleSessions
       ? { kind: "bundle", size: sheet.bundleSessions, pct: sheet.listPrice > 0 ? Math.round((1 - sheet.finalPrice / sheet.listPrice) * 100) : 0 }
       : null;

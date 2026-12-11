@@ -10,7 +10,7 @@ import type { Database } from "@/lib/database.types";
  * `admin_users`) read or change reservations.
  *
  * Server-only env vars (never NEXT_PUBLIC_):
- *   ADMIN_PASSWORD             - the admin panel password (/admin, /stats)
+ *   ADMIN_PASSWORD             - the admin panel password (/admin and the other admin pages)
  *   FINANCE_PASSWORD           - the finance panel password (/finances)
  *   SUPABASE_SERVICE_ROLE_KEY  - Supabase → Settings → API keys → service_role
  *   ADMIN_EMAIL (optional)     - internal account name, no email is ever sent

@@ -9,12 +9,12 @@ import { allTokens, sendPush, serviceDb } from "@/lib/server/push";
  * Samo za prijavljenog admina (Authorization: Bearer <token>); šalje se sa
  * service role ključem, jer tokeni nisu vidljivi nikome drugom.
  *
- * Body: { title: string (do 60), body: string (do 200), screen?: "index" | "tretmani" | "zajednica" }
+ * Body: { title: string (do 60), body: string (do 200), screen?: "index" | "tretmani" | "zajednica" | "zakazi" | "pokloni" }
  * screen: koji ekran aplikacija otvori na dodir (podrazumevano početna).
  */
 export const dynamic = "force-dynamic";
 
-const SCREENS = new Set(["index", "tretmani", "zajednica"]);
+const SCREENS = new Set(["index", "tretmani", "zajednica", "zakazi", "pokloni"]);
 
 export async function POST(req: NextRequest) {
   const auth = await adminDb(req);
@@ -55,7 +55,8 @@ export async function POST(req: NextRequest) {
     user_id: null,
     kind: "broadcast",
     ref: randomUUID(),
-    note: `${title} — ${body}`,
+    // Baza istu poruku objavi i u Zajednici (okidač u sql/app_broadcast_zajednica.sql).
+    note: `${title}\n${body}`,
   });
   if (error) console.error("[broadcast] could not log:", error);
 

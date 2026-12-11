@@ -13,10 +13,12 @@ import { voucherImageName, voucherImagePath } from "@/lib/paketici";
  * The picture is fetched ahead on phones: a share must start right from the
  * tap, and waiting for a download first would lose it.
  */
-export default function SaveGiftImage({ code, className = "", label = "Sačuvaj sliku" }: {
+export default function SaveGiftImage({ code, className = "", label = "Sačuvaj sliku", quiet = false }: {
   code: string;
   className?: string;
   label?: string;
+  /** A small link next to a bigger button, instead of a button of its own. */
+  quiet?: boolean;
 }) {
   const file = useRef<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -58,10 +60,12 @@ export default function SaveGiftImage({ code, className = "", label = "Sačuvaj 
       download={voucherImageName(code)}
       onClick={onClick}
       aria-busy={saving}
-      className={`glow-halo metal relative inline-flex h-13 items-center justify-center gap-2 rounded-full font-poppins text-[15px] font-semibold tracking-wide ${className}`}
-      style={{ "--glow": "var(--accent)" } as CSSProperties}
+      className={quiet
+        ? `inline-flex items-center justify-center gap-1.5 font-poppins text-[14px] font-semibold text-accent underline underline-offset-4 ${className}`
+        : `glow-halo metal relative inline-flex h-13 items-center justify-center gap-2 rounded-full font-poppins text-[15px] font-semibold tracking-wide ${className}`}
+      style={quiet ? undefined : ({ "--glow": "var(--accent)" } as CSSProperties)}
     >
-      <Download size={18} /> {label}
+      <Download size={quiet ? 15 : 18} /> {label}
     </a>
   );
 }

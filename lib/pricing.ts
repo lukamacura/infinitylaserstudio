@@ -3,6 +3,7 @@
 // same final price and discount labels for every reservation.
 
 import { parseBundlePromo, roundTo100 } from "./bundles";
+import { parseGiftPromo } from "./giftPromo";
 
 /**
  * The automatic 50% "first treatment" discount was removed on 29.05.2026.
@@ -15,6 +16,34 @@ export const FIRST_TREATMENT_50_END = new Date("2026-05-29T00:00:00+02:00");
 /** Promo codes: `ils-` + any non-empty suffix (e.g. ils-leyla). Case-insensitive. */
 export function isIlsPromoCode(raw: string | null | undefined): boolean {
   return !!raw && /^ils-.+$/i.test(raw.trim());
+}
+
+/**
+ * Referral (sql/app_v2.sql): a friend's personal code (ana-k7m2p) gives a new
+ * client −10% on her first treatment; the reservation stores it as
+ * `ref-ana-k7m2p`. When that friend has come, the code's owner gets a reward
+ * code `nagrada-xxxxx`: −10% on one treatment of hers. Both price like ils-.
+ */
+export function isReferralPromoCode(raw: string | null | undefined): boolean {
+  return !!raw && /^ref-[a-z]{1,12}-[2-9a-hjkmnp-z]{5}$/i.test(raw.trim());
+}
+
+export function isRewardPromoCode(raw: string | null | undefined): boolean {
+  return !!raw && /^nagrada-[2-9a-hjkmnp-z]{5}$/i.test(raw.trim());
+}
+
+/** Every code worth −10% on a single session: ils-, a friend's code, a referral reward. */
+export function isTenPercentCode(raw: string | null | undefined): boolean {
+  return isIlsPromoCode(raw) || isReferralPromoCode(raw) || isRewardPromoCode(raw);
+}
+
+/**
+ * A friend's code or a referral reward: −10% rounded to the nearest 100
+ * (1.200 → 1.100, not 1.080), like bundle prices. ils- stays exact.
+ * Mirrored in the mobile app (lib/booking/rules.ts, referralPrice).
+ */
+export function referralPrice(listPrice: number): number {
+  return roundTo100(listPrice * 0.9);
 }
 
 /**
@@ -105,6 +134,8 @@ export type DiscountKind =
   | "gift"
   | "bundle"
   | "bundle_redeem"
+  /** Booked with a gift box (lib/giftPromo.ts) - the box pays `covered`, the client the rest. */
+  | "poklon"
   | "none";
 
 export interface PriceResult {
@@ -114,7 +145,7 @@ export interface PriceResult {
   finalPrice: number;
   /** First-treatment −50% applied (only for bookings created before the cutoff). */
   fiftyOff: boolean;
-  /** −10% ils- promo code applied. */
+  /** −10% code applied: ils-, a friend's code (ref-) or a referral reward (nagrada-). */
   promoOff: boolean;
   /** −20% student code applied (pending a student ID at the studio). */
   studentOff: boolean;
@@ -166,6 +197,25 @@ function computeRulePrice(opts: {
 }): PriceResult {
   const { listPrice, isFirstTreatment, createdAt, promoCode, giftPrice } = opts;
 
+  // A gift box's voucher pays part or all of the visit and never stacks with
+  // anything else (lib/giftPromo.ts).
+  const gift = parseGiftPromo(promoCode);
+  if (gift) {
+    return {
+      listPrice,
+      finalPrice: Math.max(0, listPrice - gift.covered),
+      fiftyOff: false,
+      promoOff: false,
+      studentOff: false,
+      linkOff: false,
+      giftOff: false,
+      promoCode: promoCode!.trim(),
+      bundleSessions: null,
+      kind: "poklon",
+      overridden: false,
+    };
+  }
+
   // Bundles ("Napravi svoj paket") are paid in full upfront on the first session
   // and never stack with the 50%/ils discounts. The full bundle total is encoded
   // in the promo code; redemption sessions (2…N) are already paid, so they're 0.
@@ -189,14 +239,14 @@ function computeRulePrice(opts: {
   const bookedBeforeCutoff =
     createdAt != null && new Date(createdAt) < FIRST_TREATMENT_50_END;
   const fiftyOff = isFirstTreatment && bookedBeforeCutoff;
-  const promoOff = isIlsPromoCode(promoCode);
+  const promoOff = isTenPercentCode(promoCode);
   const studentOff = isStudentPromoCode(promoCode);
   const linkOff = isLinkPromoCode(promoCode);
   const giftOff = isGiftPromoCode(promoCode) && giftPrice != null;
 
   let finalPrice = giftOff ? giftPrice! : listPrice;
   if (fiftyOff) finalPrice = Math.round(finalPrice * 0.5);
-  if (promoOff) finalPrice = Math.round(finalPrice * 0.9);
+  if (promoOff) finalPrice = isIlsPromoCode(promoCode) ? Math.round(finalPrice * 0.9) : referralPrice(finalPrice);
   if (studentOff) finalPrice = Math.round(finalPrice * 0.8);
   if (linkOff) finalPrice = linkSinglePrice(finalPrice);
 
@@ -254,6 +304,9 @@ export function applyComboRules<S extends { name: string }>(selected: S[], all: 
  * there it is half of one treatment's regular price.
  */
 export function lateCancelFee(price: Pick<PriceResult, "kind" | "listPrice" | "finalPrice">): number {
-  const base = price.kind === "bundle" || price.kind === "bundle_redeem" ? price.listPrice : price.finalPrice;
+  // A gift box's visit is (partly) paid by the box - the fee is half the regular price.
+  const base = price.kind === "bundle" || price.kind === "bundle_redeem" || price.kind === "poklon"
+    ? price.listPrice
+    : price.finalPrice;
   return Math.round(base / 2);
 }

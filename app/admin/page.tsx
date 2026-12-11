@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ChevronLeft, ChevronRight, X,
   Clock, User, Mail, Phone, Calendar, CalendarPlus,
-  PhoneCall, PhoneOff, AlertTriangle, StickyNote, HeartPulse, Tag, Package,
+  PhoneCall, PhoneOff, AlertTriangle, StickyNote, HeartPulse, Tag, Package, Gift,
   Plus, RotateCcw, Ban, Search, Users, Pencil, NotebookPen, CalendarClock, CheckCircle2, Zap,
 } from "lucide-react";
 import { fetchAll, escapeLike } from "@/lib/fetchAll";
@@ -37,6 +37,8 @@ import { kartonForReservation } from "@/lib/kartoni";
 import { DATA_CHANGED_EVENT } from "@/lib/infy/events";
 import { applyComboRules, computeReservationPrice, isGiftPromoCode, isGiftService, lateCancelFee, type PriceResult } from "@/lib/pricing";
 import { parseBundlePromo } from "@/lib/bundles";
+import { parseGiftPromo } from "@/lib/giftPromo";
+import { formatGiftCode } from "@/lib/paketici";
 import { isComboService, isFullBody, isAllowedWithFullBody, EMAIL_REGEX } from "@/components/booking/shared";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -1287,7 +1289,7 @@ export default function AdminPage() {
   // ── Region editor ──────────────────────────────────────────────────────────
   // The price is never stored: every screen prices a reservation from its
   // regions and the studio's price list at booking time. Changing the regions
-  // is therefore all it takes - the calendar, finances and stats follow.
+  // is therefore all it takes - the calendar and finances follow.
   // (The one exception is a hand-typed correction, price_override.)
 
   const serviceById = useMemo(() => new Map(allServices.map(s => [s.id, s])), [allServices]);
@@ -1497,7 +1499,7 @@ export default function AdminPage() {
 
   /**
    * No student ID at the treatment - strip the code so every price in the app
-   * (calendar, finances, stats) recomputes at full price, and record why.
+   * (calendar, finances) recomputes at full price, and record why.
    */
   async function handleRevokeStudentDiscount() {
     if (!selected) return;
@@ -3150,6 +3152,20 @@ export default function AdminPage() {
                           Paket{selectedPrice.bundleSessions ? ` ${selectedPrice.bundleSessions}×` : ""} · iskorišćen tretman
                         </span>
                       )}
+                      {selectedPrice.kind === "poklon" && (() => {
+                        const g = parseGiftPromo(selectedPrice.promoCode);
+                        if (!g) return null;
+                        const what = [
+                          g.session ? "tretman iz paketića" : null,
+                          g.amount ? `${g.drawn.toLocaleString("sr-RS")} RSD sa iznosa` : null,
+                          g.bonus ? "gratis tretman" : null,
+                        ].filter(Boolean).join(" + ");
+                        return (
+                          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold font-poppins uppercase tracking-widest text-accent bg-accent/10 px-2.5 py-1 rounded-lg border border-accent/15">
+                            <Gift size={11} strokeWidth={2.5} /> Paketić {formatGiftCode(g.code)} · {what}
+                          </span>
+                        );
+                      })()}
                       {selectedPrice.studentOff && (
                         <span className="text-[10px] font-bold font-poppins uppercase tracking-widest text-amber-300 bg-amber-400/10 px-2.5 py-1 rounded-lg border border-amber-400/30">
                           −20% student · uz indeks
@@ -3517,6 +3533,8 @@ export default function AdminPage() {
     const heightPx = Math.max(toHeight(r.total_duration), Math.min(minPx, toHeight(r._room))) - 2;
     const services = r.reservation_services.map(rs => rs.services?.name).filter(Boolean).join(", ");
     const bundle   = parseBundlePromo(r.promo_code);
+    /** Booked with a gift box (lib/giftPromo.ts) - paid, in part or whole, by the box. */
+    const giftBox  = parseGiftPromo(r.promo_code);
     const hasHealthNote = !!r.customer_note?.trim();
 
     const special = r.status === "confirmed" ? null : (CARD_STATUS_STYLES[r.status] ?? UNKNOWN_CARD_STYLE);
@@ -3548,6 +3566,15 @@ export default function AdminPage() {
             style={{ width: 16, height: 16 }}
           >
             <Package size={11} strokeWidth={2.5} />
+          </span>
+        )}
+        {giftBox && (
+          <span
+            className="inline-flex items-center justify-center rounded-md shrink-0 text-on-accent bg-accent"
+            style={{ width: 16, height: 16 }}
+            title="Paketić"
+          >
+            <Gift size={11} strokeWidth={2.5} />
           </span>
         )}
       </>

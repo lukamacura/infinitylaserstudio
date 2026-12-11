@@ -143,6 +143,11 @@ export default function CancelView({
       )}
 
       {view === "open" && late && <LateNotice done={false} fee={appointment?.lateFee ?? null} />}
+      {view === "open" && !late && (
+        <p className="bm-mail-in w-full max-w-md mt-8 px-4 py-3 rounded-2xl bg-emerald-400/10 border border-emerald-400/30 text-center text-xs sm:text-sm font-poppins text-emerald-100/90">
+          Do termina je više od 24 sata, pa je otkazivanje besplatno.
+        </p>
+      )}
       {done && late && <LateNotice done fee={appointment?.lateFee ?? null} />}
 
       {view === "open" && (

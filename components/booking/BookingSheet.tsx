@@ -16,6 +16,7 @@ const caveat = Caveat({
 export type SuccessDiscount =
   | { kind: "bundle"; size: number; pct: number }
   | { kind: "redeem" }
+  | { kind: "poklon" }
   | { kind: "student" }
   | { kind: "link" }
   | { kind: "gift" }
@@ -65,6 +66,7 @@ function Amount({ value, className = "" }: { value: number; className?: string }
 function discountNote(d: NonNullable<SuccessDiscount>): string {
   if (d.kind === "bundle") return `↳ paket ${d.size}× · −${d.pct}%`;
   if (d.kind === "redeem") return "↳ plaćeno u paketu";
+  if (d.kind === "poklon") return "↳ plaćeno paketićem";
   if (d.kind === "link") return "↳ popust −20%";
   if (d.kind === "gift") return "↳ nausnice gratis";
   if (d.kind === "promo") return "↳ promo −10%";

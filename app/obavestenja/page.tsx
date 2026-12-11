@@ -196,6 +196,13 @@ export default function ObavestenjaPage() {
                   </button>
                 </div>
 
+                {devices === 0 && (
+                  <p className="text-[12px] font-poppins text-foreground/55 leading-snug px-1">
+                    Nijedan telefon još nije uključio obaveštenja, pa poruka nema kome da ode. Telefon se pojavi ovde
+                    kad se klijentkinja prijavi u aplikaciju i dozvoli obaveštenja (Expo Go se ne računa).
+                  </p>
+                )}
+
                 {sent && (
                   <p className="flex items-center gap-2 text-sm font-semibold font-poppins text-emerald-300">
                     <CheckCircle2 size={16} /> Poslato na {sent.sent} {plural(sent.sent, "telefon", "telefona", "telefona")}
@@ -209,7 +216,8 @@ export default function ObavestenjaPage() {
                 )}
               </form>
               <p className="text-[12px] font-poppins text-foreground/45 mt-3 px-1 leading-snug">
-                Podsetnik dan pre termina i „vreme je za sledeći tretman“ (6 nedelja posle poslednjeg) idu sami, svaki dan u 17–18h.
+                Poruka svima se objavi i u Zajednici. Podsetnik dan pre termina, „za nedelju dana te čeka tretman“ i „vreme je
+                za sledeći tretman“ (telo 6, lice 4 nedelje posle poslednjeg) idu sami, svaki dan u 17–18h.
               </p>
             </section>
 
@@ -220,7 +228,8 @@ export default function ObavestenjaPage() {
                   {stats.broadcasts.map((b) => (
                     <li key={b.sent_at} className={`${CARD} px-4 py-3`}>
                       <p className="text-[11px] font-poppins text-foreground/45">{stamp(b.sent_at)}</p>
-                      <p className="text-sm font-poppins text-foreground/85 mt-0.5">{b.note}</p>
+                      {/* "naslov\ntekst" (sql/app_broadcast_zajednica.sql): naslov u prvom redu. */}
+                      <p className="text-sm font-poppins text-foreground/85 mt-0.5 whitespace-pre-line">{b.note}</p>
                     </li>
                   ))}
                 </ul>

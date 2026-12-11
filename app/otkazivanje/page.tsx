@@ -79,6 +79,7 @@ function sheetDiscount(s: CancelSheet): SuccessDiscount {
   switch (s.discount) {
     case "bundle":        return { kind: "bundle", size: s.bundleSessions ?? 0, pct: BUNDLE_TIERS[s.bundleSessions ?? 0] ?? 0 };
     case "bundle_redeem": return { kind: "redeem" };
+    case "poklon":        return { kind: "poklon" };
     case "student":       return { kind: "student" };
     case "link":          return { kind: "link" };
     case "gift":          return { kind: "gift" };

@@ -1,7 +1,8 @@
 /**
  * Push poruke za mobilnu aplikaciju (ILS/infinity-app), preko Expo Push
  * servisa: jedan HTTP poziv za iOS i Android, bez direktnog APNs/FCM koda.
- * Tokene telefona i šta je kome poslato čuva baza (sql/mobile_app.sql).
+ * Tokene telefona i šta je kome poslato čuva baza (sql/mobile_app.sql,
+ * vrste poruka sql/app_v2.sql).
  * Server-only.
  *
  * Server-only env vars:
@@ -115,21 +116,39 @@ export async function allTokens(db: ServiceDb): Promise<string[]> {
   return rows.map((r) => r.token);
 }
 
+/**
+ * Vrste poruka koje baza bira (app_push_claim, sql/app_v2.sql):
+ *   reminder   - podsetnik za sutrašnji termin
+ *   soon       - nedelju dana pre perioda za sledeći tretman (lice 3. nedelja, telo 5.)
+ *   due        - vreme je za sledeći tretman (lice od 4. nedelje, telo od 6.)
+ *   ref_booked - drugarica je zakazala sa njenim kodom (šalje se odmah, app_push_kick_events)
+ *   reward     - drugarica je bila na tretmanu: poklon −10%
+ */
+export const PUSH_KINDS = ["reminder", "soon", "due", "ref_booked", "reward"] as const;
+export type PushKind = (typeof PUSH_KINDS)[number];
+
 export type PushTickResult =
-  | { ok: true; reminder: PushResult; due: PushResult }
+  | { ok: true; results: Partial<Record<PushKind, PushResult>> }
   | { ok: false };
 
+export function isPushKind(v: unknown): v is PushKind {
+  return typeof v === "string" && (PUSH_KINDS as readonly string[]).includes(v);
+}
+
 /**
- * Dnevne poruke (pg_cron → /api/app/push-tick): podsetnik za sutrašnji termin
- * i "vreme je za sledeći tretman". Baza bira primaoce i odmah ih upisuje kao
- * poslate (app_push_claim), pa ponovljen poziv ne šalje ništa dvaput.
+ * Poruke koje su na redu (pg_cron → /api/app/push-tick jednom dnevno, a posle
+ * zakazivanja sa kodom drugarice baza odmah traži samo ref_booked). Baza bira
+ * primaoce i odmah ih upisuje kao poslate (app_push_claim), pa ponovljen poziv
+ * ne šalje ništa dvaput.
  */
-export async function runPushTick(): Promise<PushTickResult> {
+export async function runPushTick(kinds: readonly PushKind[] = PUSH_KINDS): Promise<PushTickResult> {
   const db = serviceDb();
   if (!db) return { ok: false };
 
-  const out = { reminder: { sent: 0, failed: 0, removed: 0 }, due: { sent: 0, failed: 0, removed: 0 } };
-  for (const kind of ["reminder", "due"] as const) {
+  const results: Partial<Record<PushKind, PushResult>> = {};
+  for (const kind of kinds) {
+    const out: PushResult = { sent: 0, failed: 0, removed: 0 };
+    results[kind] = out;
     // Baza vraća do 500 osoba po pozivu; pita se dok ima novih.
     for (let round = 0; round < 20; round++) {
       const { data: rows, error } = await db.rpc("app_push_claim", { p_kind: kind, p_limit: 500 });
@@ -147,10 +166,10 @@ export async function runPushTick(): Promise<PushTickResult> {
           data: (row.data ?? {}) as Record<string, unknown>,
         })),
       );
-      out[kind].sent += r.sent;
-      out[kind].failed += r.failed;
-      out[kind].removed += r.removed;
+      out.sent += r.sent;
+      out.failed += r.failed;
+      out.removed += r.removed;
     }
   }
-  return { ok: true, ...out };
+  return { ok: true, results };
 }

@@ -32,7 +32,8 @@ export async function fetchPushStats(): Promise<PushStats> {
 export type BroadcastResult = { sent: number; failed: number; removed: number };
 
 /** Ekran koji aplikacija otvori na dodir poruke (src/lib/push.ts u aplikaciji). */
-export type PushScreen = "index" | "tretmani" | "zajednica";
+/** Ekrani aplikacije na koje poruka vodi (SCREENS u infinity-app/src/lib/push.ts). */
+export type PushScreen = "index" | "tretmani" | "zajednica" | "zakazi" | "pokloni";
 
 /** null = nije poslato (nema sesije, nema interneta ili server odbio). */
 export async function sendBroadcast(title: string, body: string, screen: PushScreen = "index"): Promise<BroadcastResult | null> {

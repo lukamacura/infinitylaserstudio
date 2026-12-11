@@ -15,7 +15,7 @@ interface AdminLoginProps {
   checking?: boolean;
 }
 
-/** Shared password screen for /admin, /finances and /stats. */
+/** Shared password screen for the admin pages (/admin, /finances, /cekanje…). */
 export default function AdminLogin({ icon: Icon, location, onSignIn, checking }: AdminLoginProps) {
   const [password, setPassword] = useState("");
   const [error, setError]       = useState<string | null>(null);

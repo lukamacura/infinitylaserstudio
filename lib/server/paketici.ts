@@ -55,7 +55,30 @@ export interface GiftVoucher {
   /** The free treatment is not booked yet. */
   bonusLeft: boolean;
   /** Visits booked with the box (confirmed), oldest first. */
-  visits: { date: string; time: string; location: string }[];
+  visits: GiftVisit[];
+}
+
+export interface GiftVisit {
+  date: string;
+  /** "14:00" */
+  time: string;
+  location: string;
+  /** Still ahead (Belgrade time) - a booked appointment, not a done one. */
+  upcoming: boolean;
+  /** One of the box's treatments. */
+  session: boolean;
+  /** The box's free treatment. */
+  bonus: boolean;
+}
+
+/** "2026-12-04 14:05" in Belgrade - sorts like the visits' date + time. */
+function belgradeNow(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Belgrade", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((x) => x.type === t)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
 }
 
 /**
@@ -94,14 +117,20 @@ export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null 
     return "error";
   }
   let sessionsUsed = 0, amountUsed = 0, bonusUsed = false;
-  const visits: GiftVoucher["visits"] = [];
+  const visits: GiftVisit[] = [];
+  const now = belgradeNow();
   for (const row of (rows ?? []) as { date: string; start_time: string; location: string; promo_code: string | null }[]) {
     const g = parseGiftPromo(row.promo_code);
     if (!g || g.code !== code) continue;
     if (g.session) sessionsUsed++;
     if (g.bonus) bonusUsed = true;
     amountUsed += g.drawn;
-    visits.push({ date: row.date, time: String(row.start_time).slice(0, 5), location: row.location });
+    const time = String(row.start_time).slice(0, 5);
+    visits.push({
+      date: row.date, time, location: row.location,
+      upcoming: `${row.date} ${time}` >= now,
+      session: g.session, bonus: g.bonus,
+    });
   }
   const isAmount = r.mode === "iznos";
   const regionIds = Array.isArray(r.region_ids) ? r.region_ids : [];

@@ -6,7 +6,7 @@ import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   X, ArrowLeft, Loader2, AlertCircle, Info, MapPin, ChevronRight, CalendarCheck,
-  Clock, Wallet, RotateCcw, Phone,
+  Clock, Wallet, RotateCcw, CalendarClock, Gift, Check,
 } from "lucide-react";
 import {
   supabase, calcBookingDuration, calcTotalDuration, getAvailableSlots,
@@ -23,11 +23,18 @@ import {
 } from "@/lib/bundles";
 import {
   STUDENT_PROMO_CODE, isStudentPromoCode, LINK_PROMO_CODE, LINK_DISCOUNT_PCT,
-  isLinkPromoCode, linkSinglePrice, linkBundleTotal,
+  isLinkPromoCode, linkSinglePrice, linkBundleTotal, referralPrice,
   GIFT_PROMO_CODE, isGiftPromoCode, isGiftService,
-  LOCAL_OFFER_STUDIO, LOCAL_OFFER_GENDER, isLocalOfferCode,
+  LOCAL_OFFER_STUDIO, LOCAL_OFFER_GENDER, isLocalOfferCode, isIlsPromoCode,
 } from "@/lib/pricing";
 import { readLinkPromo } from "@/lib/linkPromo";
+import {
+  looksLikeReferralCode, readReferralParam, referralRejectMessage, REFERRAL_DISCOUNT_PCT, type ReferralCheck,
+} from "@/lib/referral";
+import { isAdminPath } from "@/lib/adminRoutes";
+import {
+  forgetGiftCode, giftHasLeft, giftPromoCode, readGiftCode, readGiftVoucherState, type GiftVoucherLookup,
+} from "@/lib/giftPromo";
 import { fetchPriceRows, PriceBook } from "@/lib/prices";
 import { trackFunnel, type FunnelStage, type FunnelSource } from "@/lib/funnel";
 import { trackGoogleAdsBooking } from "@/lib/googleAds";
@@ -45,6 +52,11 @@ import {
   ACCENTS, GENDER_OPTIONS, COL_W, cascade, Skeleton, PREPARATION_STEPS, StaffAvatars, freeSlotsLabel,
 } from "@/components/booking/shared";
 import BookingSuccess from "@/components/booking/BookingSuccess";
+import { WaitDays, WaitTime } from "@/components/booking/WaitlistStep";
+import { WAIT_PRESETS, daysLabel, windowLabel, type WaitWindow } from "@/lib/waitlist";
+
+/** The waitlist's screens: days → time → contact (components/booking/WaitlistStep.tsx). */
+const WAIT_STEPS = ["waitDays", "waitTime", "waitForm"] as const;
 
 interface BookingModalProps {
   isOpen: boolean;
@@ -58,9 +70,13 @@ interface BookingModalProps {
   preselectedStudio?: LocationId;
   /** What opened the modal, recorded with the funnel's first stage (/fnl). */
   source?: FunnelSource;
+  /** A gift box's code from ?poklon= (lib/giftPromo.ts) - the visit is paid by the box. */
+  preselectedGiftCode?: string;
 }
 
-type Step = "location" | 1 | 2 | "plan" | 3 | 4 | 5 | "success" | "preparation";
+type Step =
+  | "location" | 1 | 2 | "plan" | 3 | 4 | 5 | "success" | "preparation"
+  | (typeof WAIT_STEPS)[number] | "waitlisted";
 type BookingMode = "single" | "bundle";
 
 /** "Utorak, 7. okt" */
@@ -158,6 +174,8 @@ function afterPaint(fn: () => void) {
 function trackEvent(eventName: string, extra: Record<string, unknown> = {}, pixelParams: Record<string, unknown> = {}) {
   afterPaint(() => {
     try {
+      // The staff use this form too (/cekanje) - never as a visit from an ad.
+      if (isAdminPath(window.location.pathname)) return;
       const eventId = safeUUID();
       const w = window as Window & { fbq?: (...args: unknown[]) => void; clarity?: (...args: unknown[]) => void };
       w.fbq?.("track", eventName, pixelParams, { eventID: eventId });
@@ -303,24 +321,6 @@ const SOCIAL_PROOF: Record<Gender, { mark: string; line: string }> = {
   muskarci: { mark: "◆", line: "Preko 2000 ljudi se uspešno rešilo dlačica" },
 };
 
-/** Shown under the date and time pickers - a way out when no offered slot fits. */
-function CallUsHint() {
-  return (
-    <p className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-xs sm:text-sm text-foreground/50 font-poppins text-center">
-      <Phone size={14} className="shrink-0" />
-      Ako ti ništa ne odgovara, pozovi nas:
-      <a
-        href="tel:+381653738991"
-        className="font-semibold text-foreground/80 underline underline-offset-2 hover:text-foreground"
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        onClick={() => (window as any).fbq?.("track", "Contact")}
-      >
-        065 373 8991
-      </a>
-    </p>
-  );
-}
-
 /** Location cards glow in the colour of their photo: Novi Sad's sunset
     coral, Sombor's terracotta-gold roofs. */
 const STUDIO_GLOW: Record<LocationId, string> = {
@@ -376,6 +376,10 @@ const STEP_LABELS: Record<Step, string> = {
   5: "Vaši podaci",
   success: "Termin je uspešno zakazan",
   preparation: "Šta treba da uradiš?",
+  waitDays: "Lista čekanja: koji dani ti odgovaraju?",
+  waitTime: "U koje vreme ti odgovara?",
+  waitForm: "Kako da te kontaktiramo?",
+  waitlisted: "Prijava je sačuvana",
 };
 
 /** The flow in order - the progress line fills one share per screen. */
@@ -506,8 +510,99 @@ function SafetyInfo({ onClose, accentHex }: { onClose: () => void; accentHex: st
   );
 }
 
+/**
+ * The gift box at the top of the form (?poklon=, lib/giftPromo.ts): which box,
+ * what is left, and - while regions are picked - switches for its treatment
+ * and its free treatment. A box that can't be used says why and steps aside.
+ */
+function VoucherBanner({ lookup, accentHex, editable, sessionOn, bonusOn, price, onToggleSession, onToggleBonus, onDrop }: {
+  lookup: GiftVoucherLookup | null;
+  accentHex: string;
+  editable: boolean;
+  sessionOn: boolean;
+  bonusOn: boolean;
+  /** What the client pays in the studio; null before any region is picked. */
+  price: number | null;
+  onToggleSession: () => void;
+  onToggleBonus: () => void;
+  onDrop: () => void;
+}) {
+  if (!lookup) {
+    return (
+      <p className="inline-flex items-center gap-1.5 mt-3 text-[11px] sm:text-xs font-semibold font-poppins text-foreground/50">
+        <Loader2 size={13} className="animate-spin" /> Učitavam paketić…
+      </p>
+    );
+  }
+  const v = lookup.status === "ok" ? lookup.voucher : null;
+  if (!v || !giftHasLeft(v)) {
+    const why = lookup.status === "cancelled" ? "Ovaj paketić ne važi."
+      : lookup.status === "not_found" ? "Kod paketića nije pronađen."
+      : lookup.status === "error" ? "Paketić se trenutno ne učitava."
+      : "Paketić je već iskorišćen.";
+    return (
+      <div className="flex items-center justify-between gap-3 mt-3 px-3 py-2 rounded-xl bg-foreground/5 border border-foreground/10 font-poppins">
+        <span className="text-[11px] sm:text-xs text-foreground/65">{why} Zakazuješ po redovnoj ceni.</span>
+        <button type="button" onClick={onDrop} className="shrink-0 text-[11px] sm:text-xs font-semibold text-foreground/55 hover:text-foreground cursor-pointer">U redu</button>
+      </div>
+    );
+  }
+
+  const isAmount = v.mode === "iznos";
+  // Untouched box: just what is in it - "6 od 6" says nothing yet.
+  const left = isAmount
+    ? `na raspolaganju ${formatPrice(v.balance)} RSD`
+    : v.sessionsLeft > 0
+      ? v.sessionsLeft === v.sessions
+        ? `${v.sessions} tretmana`
+        : `ostalo ${v.sessionsLeft} od ${v.sessions ?? 0} tretmana`
+      : "ostao je gratis tretman";
+  const chip = (on: boolean, label: string, onClick: () => void) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onClick}
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-semibold border transition-colors cursor-pointer ${
+        on ? "text-foreground" : "text-foreground/55 border-foreground/15 hover:text-foreground/80"
+      }`}
+      style={on ? { borderColor: accentHex, backgroundColor: `${accentHex}22` } : undefined}
+    >
+      {on ? <Check size={13} strokeWidth={3} /> : <span aria-hidden="true">+</span>}
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="mt-3 rounded-2xl px-3 py-2.5 border font-poppins" style={{ borderColor: `${accentHex}55`, backgroundColor: `${accentHex}10` }}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-1.5 min-w-0 text-xs sm:text-sm font-semibold" style={{ color: accentHex }}>
+          <Gift size={14} className="shrink-0" />
+          <span className="truncate">Tvoj paketić · {left}</span>
+        </p>
+        {editable && (
+          <button type="button" onClick={onDrop} className="shrink-0 text-[11px] sm:text-xs text-foreground/45 hover:text-foreground/75 underline underline-offset-2 cursor-pointer">
+            Bez paketića
+          </button>
+        )}
+      </div>
+      {editable && (!isAmount && v.sessionsLeft > 0 || v.bonusLeft) && (
+        <div className="flex flex-wrap gap-2 mt-2">
+          {!isAmount && v.sessionsLeft > 0 && chip(sessionOn, `${v.regions.join(" + ")} iz paketića`, onToggleSession)}
+          {v.bonusLeft && v.bonus && chip(bonusOn, `${v.bonus} gratis`, onToggleBonus)}
+        </div>
+      )}
+      {price !== null && (
+        <p className="mt-1.5 text-[11px] sm:text-xs text-foreground/60">
+          {price > 0 ? `Plaća paketić, doplaćuješ ${formatPrice(price)} RSD u studiju.` : "Plaća paketić - u studiju ne plaćaš ništa."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
-export default function BookingModal({ isOpen, onClose, preselectedNames, preselectedBundle, preselectedGender, preselectedStudio, source }: BookingModalProps) {
+export default function BookingModal({ isOpen, onClose, preselectedNames, preselectedBundle, preselectedGender, preselectedStudio, source, preselectedGiftCode }: BookingModalProps) {
   const fbclidRef = useRef(
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("fbclid")
@@ -557,11 +652,17 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   /** The code field stays behind a link until asked for - an open field sends people off hunting for a coupon. */
   const [submitting, setSubmitting]       = useState(false);
   const [submitError, setSubmitError]     = useState<string | null>(null);
-  const [promoCode, setPromoCode]               = useState("");
+  /** ?kod= from /preporuka/<kod> fills the field in; it is checked like any code. */
+  const [promoCode, setPromoCode]               = useState(() => readReferralParam() ?? "");
   const [promoStatus, setPromoStatus]           = useState<"idle" | "valid" | "invalid">("idle");
   const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
-  /** "bundle_redeem" = pre-paid bundle session (price 0), "student" = −20%. */
-  const [promoKind, setPromoKind]               = useState<"none" | "bundle_redeem" | "student">("none");
+  /**
+   * "bundle_redeem" = pre-paid bundle session (price 0), "student" = −20%,
+   * "referral" = a friend's code, "reward" = a referral reward (both −10%, lib/referral.ts).
+   */
+  const [promoKind, setPromoKind]               = useState<"none" | "bundle_redeem" | "student" | "referral" | "reward">("none");
+  /** First name of the friend whose code it is (promoKind "referral"). */
+  const [referralFrom, setReferralFrom]         = useState<string | null>(null);
   const [checkingPromo, setCheckingPromo]       = useState(false);
   /** Why a code was refused - a plain "invalid" reads as wrong for a real code. */
   const [promoErrorMsg, setPromoErrorMsg]       = useState<string | null>(null);
@@ -575,6 +676,21 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
       : arrivedPromo;
   /** On the gift link: the free earrings, until swapped for the −20%. */
   const [giftChosen, setGiftChosen] = useState(isGiftPromoCode(arrivedPromo));
+
+  // ── Paketić: a gift box's voucher (?poklon=, lib/giftPromo.ts) ────────────
+  // The box pays for this visit - one of its treatments, part of its amount
+  // and/or its free treatment. The database checks what is left on booking
+  // (sql/paketici_redeem.sql). Called "voucher" here: "gift" is the earrings link.
+  const [voucherCode, setVoucherCode] = useState<string | null>(() => preselectedGiftCode ?? readGiftCode());
+  /** The box as the database sees it; null while it loads. */
+  const [voucherLookup, setVoucherLookup] = useState<GiftVoucherLookup | null>(null);
+  const [voucherReloadKey, setVoucherReloadKey] = useState(0);
+  /** Use one of the box's treatments on this visit. */
+  const [voucherSessionWanted, setVoucherSessionWanted] = useState(true);
+  /** Use the box's free treatment on this visit. */
+  const [voucherBonusWanted, setVoucherBonusWanted] = useState(false);
+  /** The box's regions were put in the basket for this gender already. */
+  const appliedVoucher = useRef<string | null>(null);
 
   // Step "plan" state
   const [bookingMode, setBookingMode] = useState<BookingMode>("single");
@@ -625,6 +741,20 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   /** "YYYY-MM-DD" → who works that day at the chosen studio (absent = not set in admin, show nothing). */
   const [staffByDate, setStaffByDate] = useState<Record<string, string[]>>({});
 
+  // Lista čekanja (sql/waitlist_manual.sql) - no time suits: write down when it
+  // would. The staff call, returning clients first, and book the term by hand.
+  /** Where "back" leads from the waitlist: the date or the time step. */
+  const [waitBack, setWaitBack] = useState<3 | 4>(3);
+  const [waitDays, setWaitDays] = useState<string[]>([]);
+  const [waitWindow, setWaitWindow] = useState<WaitWindow>(WAIT_PRESETS[0].window);
+  /** The window's reservations, to point at terms already free (null = not read). */
+  const [waitBusy, setWaitBusy] = useState<BusyByDate | null>(null);
+  /** "Već sam bio/bila na tretmanu" (true) or "Prvi put dolazim" (false) - required; null = not chosen. */
+  const [waitReturning, setWaitReturning] = useState<boolean | null>(null);
+  const [waitReturningError, setWaitReturningError] = useState(false);
+  const [waitSubmitting, setWaitSubmitting] = useState(false);
+  const [waitError, setWaitError] = useState<string | null>(null);
+
   // ── Derived ───────────────────────────────────────────────────────────────
   const selectedServices = services.filter((s) => selectedIds.includes(s.id));
   /** Whole body is selected - lock out every region except earrings, chin & whole face. */
@@ -657,8 +787,46 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
         : calcBookingDuration(selectedServices);
   const totalPrice       = effectiveServices.reduce((sum, s) => sum + s.price, 0);
   const paidTotal        = paidServices.reduce((sum, s) => sum + s.price, 0);
+
+  // ── Paketić on this visit ─────────────────────────────────────────────────
+  /** The box, while it has something left to book; null otherwise. */
+  const voucher =
+    voucherLookup?.status === "ok" && giftHasLeft(voucherLookup.voucher) ? voucherLookup.voucher : null;
+  const voucherGender: Gender | null = voucher ? (voucher.version === "muska" ? "muskarci" : "zene") : null;
+  /** Every id is in this list (right gender) and in the basket. */
+  const voucherHolds = (ids: string[]) =>
+    ids.length > 0 && ids.every((id) => selectedIds.includes(id) && services.some((s) => s.id === id));
+  /** What some regions cost together at this studio, combos applied. */
+  const priceOfIds = (ids: string[]) =>
+    applyComboRules(services.filter((s) => ids.includes(s.id)), services).effective.reduce((sum, s) => sum + s.price, 0);
+  const voucherSessionOn = !!voucher && voucher.mode !== "iznos" && voucher.sessionsLeft > 0 &&
+    voucherSessionWanted && voucherHolds(voucher.regionIds);
+  const voucherBonusOn = !!voucher && voucher.bonusLeft && voucherBonusWanted && voucherHolds(voucher.bonusIds);
+  /** Regions the box pays for on this visit - they stay in the basket. */
+  const voucherLocked = [
+    ...(voucherSessionOn ? voucher!.regionIds : []),
+    ...(voucherBonusOn ? voucher!.bonusIds : []),
+  ];
+  const voucherBonusValue = voucherBonusOn ? priceOfIds(voucher!.bonusIds) : 0;
+  /** RSD taken off an amount box: the visit, less its free treatment. */
+  const voucherDrawn = voucher?.mode === "iznos" && selectedServices.length > 0
+    ? Math.min(voucher.balance, Math.max(0, totalPrice - voucherBonusValue))
+    : 0;
+  /** RSD the box pays on this visit. */
+  const voucherCovered = Math.min(
+    totalPrice,
+    (voucherSessionOn ? priceOfIds(voucher!.regionIds) : 0) + voucherBonusValue + voucherDrawn,
+  );
+  /** Recorded on the booking (lib/giftPromo.ts); null when the box pays nothing on it. */
+  const voucherPromo = voucher && selectedServices.length > 0
+    ? giftPromoCode({ code: voucher.code, session: voucherSessionOn, bonus: voucherBonusOn, covered: voucherCovered, drawn: voucherDrawn })
+    : null;
+  const voucherActive = voucherPromo !== null;
+  /** What the client still pays in the studio. */
+  const voucherPrice = Math.max(0, totalPrice - voucherCovered);
+
   /** One session after the link's offer, before any code typed in later. */
-  const singlePrice      = linkDiscount ? linkSinglePrice(totalPrice) : paidTotal;
+  const singlePrice      = voucherActive ? voucherPrice : linkDiscount ? linkSinglePrice(totalPrice) : paidTotal;
   const accent           = ACCENTS[gender ?? "zene"];
   const reduceMotion     = useReducedMotion();
   const proof            = SOCIAL_PROOF[gender ?? "zene"];
@@ -666,7 +834,7 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   /** A ?pol= link names the gender; preselected treatments without one are
       women's regions. Either way the gender step is skipped once the studio is chosen. */
   const presetGender: Gender | null =
-    preselectedGender ?? (preselectedNames && preselectedNames.length > 0 ? "zene" : null);
+    voucherGender ?? preselectedGender ?? (preselectedNames && preselectedNames.length > 0 ? "zene" : null);
   /** Step 2 list - "Celo telo" leads, it is the offer we most want booked. */
   const { pickableServices, popularIds } = useMemo(() => {
     const visible = services.filter((s) => !isComboService(s.name));
@@ -717,7 +885,9 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   const bundleCheckReady =
     closedBundleMonths !== null &&
     (closedBundleMonths.length === 0 || (availability !== null && bundleBusy?.location === studioId));
-  const bundleActive = bookingMode === "bundle" && bundleResult != null;
+  /** No packages on a visit paid by a gift box - the plan step is skipped. */
+  const bundleActive = bookingMode === "bundle" && bundleResult != null && !voucher;
+  const plansOffered = bundlesOffered && !voucher;
   /** Only the plain popust20 rides on a bundle; local offers are for single sessions. */
   const linkOnBundle = linkDiscount && !isLocalOfferCode(linkPromo);
   /** A bundle booked on a local offer: no offer in force, so no badge either. */
@@ -736,23 +906,32 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   // ── Discounts (mutually exclusive: bundle > redeem > student > link) ────────
   // popust20 also rides on a bundle (see bundleOffer); the student code is
   // refused while a link offer is on - discounts never stack.
+  // A gift box's visit takes none of them - discounts never stack.
   const redeemActive =
-    !bundleActive && promoKind === "bundle_redeem" && promoStatus === "valid" &&
+    !voucherActive && !bundleActive && promoKind === "bundle_redeem" && promoStatus === "valid" &&
     appliedPromoCode != null;
   const studentActive =
-    !bundleActive && !redeemActive && promoKind === "student" && promoStatus === "valid";
+    !voucherActive && !bundleActive && !redeemActive && promoKind === "student" && promoStatus === "valid";
+  /** A friend's code or a referral reward: −10% on a single session. */
+  const referralActive =
+    !voucherActive && !bundleActive && !redeemActive && !studentActive &&
+    (promoKind === "referral" || promoKind === "reward") && promoStatus === "valid" && appliedPromoCode != null;
   /** Link discount on a single session. */
-  const linkActive = linkDiscount && !bundleActive && !redeemActive && !studentActive;
+  const linkActive = !voucherActive && linkDiscount && !bundleActive && !redeemActive && !studentActive && !referralActive;
   /** Free earrings on a single session. */
-  const giftActive = giftInBasket && !bundleActive && !redeemActive && !studentActive;
+  const giftActive = !voucherActive && giftInBasket && !bundleActive && !redeemActive && !studentActive && !referralActive;
 
   const listTotal = bundleActive ? bundleResult!.originalTotal : totalPrice;
-  const finalPrice = bundleActive
+  const finalPrice = voucherActive
+    ? voucherPrice
+    : bundleActive
     ? bundleDeal!.finalTotal
     : redeemActive
       ? 0
       : studentActive
         ? Math.round(totalPrice * 0.8)
+        : referralActive
+        ? referralPrice(totalPrice)
         : linkActive
           ? linkSinglePrice(totalPrice)
           : giftActive
@@ -775,6 +954,33 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   const availableSlots = slotsReady && dayLasers.length
     ? getAvailableSlots(daySlots, slotDuration, minStart, dayLasers)
     : [];
+
+  // ── Lista čekanja ─────────────────────────────────────────────────────────
+  /** Days the studio works and the treatment fits its hours - offered full or not. */
+  const waitDayOptions = useMemo(
+    () => (step === "waitDays" && availability && slotDuration > 0
+      ? buildDayOptions(slotDuration, availability)
+          .filter((day) => !bundleActive || !(closedBundleMonths ?? []).includes(day.date.slice(0, 7)))
+      : []),
+    [step, availability, slotDuration, bundleActive, closedBundleMonths],
+  );
+  /** Terms free right now in the chosen days and window - better booked than waited for. */
+  const waitFreeNow = useMemo(() => {
+    if (step !== "waitTime" || !waitBusy || !availability || slotDuration <= 0) return [];
+    const now = new Date();
+    const todayStr = toDateStr(now);
+    return [...waitDays].sort().flatMap((date) => {
+      const lasers = laserDays(date, availability);
+      if (lasers.length === 0) return [];
+      const min = date === todayStr ? now.getHours() * 60 + now.getMinutes() + 120 : undefined;
+      const times = getAvailableSlots(waitBusy.get(date) ?? [], slotDuration, min, lasers)
+        .filter((t) => {
+          const m = timeToMinutes(t);
+          return m >= waitWindow.from && m <= waitWindow.to;
+        });
+      return times.length ? [{ date, times }] : [];
+    });
+  }, [step, waitBusy, availability, waitDays, waitWindow, slotDuration]);
 
   // ── Side-effects ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -846,6 +1052,16 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     setBundleSize(null);
     setStep(3);
   }, [step, bundlesOffered]);
+
+  // The waitlist points at terms already free in the chosen window - it reads
+  // the same reservations as the date step (cached for 30 s).
+  useEffect(() => {
+    // Asked for from the days screen, so the time screen has it on arrival.
+    if (!isOpen || !studioId || (step !== "waitDays" && step !== "waitTime")) return;
+    let cancelled = false;
+    void loadBusyHorizon(studioId).then((byDate) => { if (!cancelled) setWaitBusy(byDate); });
+    return () => { cancelled = true; };
+  }, [isOpen, studioId, step]);
 
   // Who works which day at the chosen studio - purely decorative, so failures show nothing.
   useEffect(() => {
@@ -991,6 +1207,45 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
       setSelectedTime("");
     }
   }, [bookableDayOptions, selectedDate]);
+
+  // ── Paketić: read the box on every open (what is left changes with bookings) ─
+  useEffect(() => {
+    if (!isOpen || !voucherCode) return;
+    let cancelled = false;
+    supabase.rpc("gift_voucher_state", { p_code: voucherCode }).then(
+      ({ data, error }) => {
+        if (!cancelled) setVoucherLookup(error ? { status: "error" } : readGiftVoucherState(data));
+      },
+      () => { if (!cancelled) setVoucherLookup({ status: "error" }); },
+    );
+    return () => { cancelled = true; };
+  }, [isOpen, voucherCode, voucherReloadKey]);
+
+  // The box names the gender: arriving on the gender step, it is chosen.
+  useEffect(() => {
+    if (step !== 1 || !voucherGender) return;
+    handleGenderSelect(voucherGender);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, voucherGender]);
+
+  // The box's regions go in the basket, pinned on top, once its list is loaded.
+  // With only its free treatment left, that is the visit.
+  useEffect(() => {
+    if (!isOpen) { appliedVoucher.current = null; return; }
+    if (!voucher || !gender || gender !== voucherGender || services.length === 0) return;
+    const key = `${voucher.code}:${gender}`;
+    if (appliedVoucher.current === key) return;
+    appliedVoucher.current = key;
+    const known = (ids: string[]) => ids.length > 0 && ids.every((id) => services.some((s) => s.id === id));
+    const session = voucher.mode !== "iznos" && voucher.sessionsLeft > 0 && known(voucher.regionIds);
+    const bonusOnly = !session && voucher.balance === 0 && voucher.bonusLeft && known(voucher.bonusIds);
+    const ids = session ? voucher.regionIds : bonusOnly ? voucher.bonusIds : [];
+    if (bonusOnly) setVoucherBonusWanted(true);
+    if (ids.length === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelectedIds((prev) => [...new Set([...ids, ...prev])]);
+    setPinnedIds((prev) => [...new Set([...ids, ...prev])]);
+  }, [isOpen, voucher, gender, voucherGender, services]);
 
   // ── A ?lokacija= link skips the studio step ───────────────────────────────
   const appliedStudio = useRef(false);
@@ -1140,12 +1395,17 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     setAcceptedPolicy(true);
     setShowPolicyInfo(false);
     setSubmitError(null);
-    setPromoCode(""); setPromoStatus("idle"); setAppliedPromoCode(null);
+    setPromoCode(readReferralParam() ?? ""); setPromoStatus("idle"); setAppliedPromoCode(null);
     setPromoKind("none"); setCheckingPromo(false); setPromoErrorMsg(null);
     setBookingMode("single"); setBundleSize(null); setClosedBundleMonths(null); setBundleBusy(null);
     emailCheckSeqRef.current += 1;
     setIsReturningCustomer(null);
     setCheckingReturningEmail(false);
+    setWaitBack(3); setWaitDays([]); setWaitWindow(WAIT_PRESETS[0].window); setWaitBusy(null);
+    setWaitReturning(null); setWaitReturningError(false);
+    setWaitSubmitting(false); setWaitError(null);
+    // The box is read again on the next open - a booking may have used it.
+    setVoucherLookup(null); setVoucherSessionWanted(true); setVoucherBonusWanted(false);
   }
 
 
@@ -1160,12 +1420,18 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   function handleBack() {
     if (step === "location") { handleClose(); }
     else if (step === 1) { setStep("location"); }
-    else if (step === 2) { setStep(presetGender ? "location" : 1); setGender(null); setSelectedIds([]); }
+    else if (step === 2) {
+      setStep(presetGender ? "location" : 1); setGender(null); setSelectedIds([]);
+      appliedVoucher.current = null; // the box's regions come back with the list
+    }
     else if (step === "plan") { setStep(2); }
-    else if (step === 3) { setStep(bundlesOffered ? "plan" : 2); setSelectedDate(""); setSelectedTime(""); }
+    else if (step === 3) { setStep(plansOffered ? "plan" : 2); setSelectedDate(""); setSelectedTime(""); }
     else if (step === 4) { setStep(3); setSelectedTime(""); }
     else if (step === 5) { setStep(4); }
     else if (step === "preparation") { setStep("success"); }
+    else if (step === "waitDays") { setStep(waitBack); }
+    else if (step === "waitTime") { setStep("waitDays"); }
+    else if (step === "waitForm") { setStep("waitTime"); }
   }
 
   function handleLocationSelect(id: LocationId) {
@@ -1192,6 +1458,7 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     setStep(2);
     afterPaint(() => {
       try {
+        if (isAdminPath(window.location.pathname)) return;
         (window as Window & { fbq?: (...args: unknown[]) => void }).fbq?.("track", "ViewContent");
       } catch { /* ignore */ }
     });
@@ -1201,6 +1468,14 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     const svc = services.find((s) => s.id === id);
     if (!svc) return;
     const isSelected = selectedIds.includes(id);
+    // The regions the box pays for stay in the basket - its banner switches them off.
+    if (isSelected && voucherLocked.includes(id)) return;
+    // Nor can "Celo telo" / "Celo lice" push them out.
+    if (!isSelected && voucherLocked.length > 0) {
+      const locked = voucherLocked.map((l) => services.find((x) => x.id === l)?.name ?? "");
+      if (isFullBody(svc.name) && locked.some((n) => !isAllowedWithFullBody(n))) return;
+      if (isFullFace(svc.name) && locked.some((n) => isCoveredByFullFace(n))) return;
+    }
     // Block adding regions that are already covered by a selected "Celo telo".
     if (fullBodySelected && !isSelected && !isAllowedWithFullBody(svc.name)) {
       return;
@@ -1244,6 +1519,44 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     const rest = selectedIds.filter((id) => !(on ? isFullFace(nameOf(id)) : isGiftService(nameOf(id))));
     setSelectedIds(rest);
     if (!on && rest.length === 0 && step === "plan") setStep(2);
+  }
+
+  /** The box's treatment on this visit, on or off - its regions come and go with it. */
+  function toggleVoucherSession() {
+    if (!voucher) return;
+    const on = !voucherSessionOn;
+    setVoucherSessionWanted(on);
+    const keep = voucherBonusOn ? voucher.bonusIds : [];
+    setSelectedIds((prev) => on
+      ? [...new Set([...voucher.regionIds, ...prev])]
+      : prev.filter((id) => !voucher.regionIds.includes(id) || keep.includes(id)));
+    if (on) setPinnedIds((prev) => [...new Set([...voucher.regionIds, ...prev])]);
+  }
+
+  /** The box's free treatment on this visit, on or off. */
+  function toggleVoucherBonus() {
+    if (!voucher) return;
+    const on = !voucherBonusOn;
+    setVoucherBonusWanted(on);
+    const keep = voucherSessionOn ? voucher.regionIds : [];
+    setSelectedIds((prev) => {
+      if (!on) return prev.filter((id) => !voucher.bonusIds.includes(id) || keep.includes(id));
+      // "Celo lice" as the gift takes the place of earrings and chin, like a tap on it would.
+      const nameOf = (id: string) => services.find((x) => x.id === id)?.name ?? "";
+      const full = voucher.bonusIds.some((id) => isFullFace(nameOf(id)));
+      const rest = full ? prev.filter((id) => !isCoveredByFullFace(nameOf(id)) || keep.includes(id)) : prev;
+      return [...new Set([...voucher.bonusIds, ...rest])];
+    });
+    if (on) setPinnedIds((prev) => [...new Set([...voucher.bonusIds, ...prev])]);
+  }
+
+  /** "Bez paketića" - a regular booking from here on. */
+  function dropVoucher() {
+    forgetGiftCode();
+    setVoucherCode(null);
+    setVoucherLookup(null);
+    setVoucherSessionWanted(true);
+    setVoucherBonusWanted(false);
   }
 
   function handleDaySelect(date: string) {
@@ -1353,6 +1666,39 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
       return;
     }
 
+    // A friend's code (−10% on a new client's first treatment) or a referral
+    // reward (−10%, only for the email it was issued to) - lib/referral.ts.
+    if (!isIlsPromoCode(raw) && looksLikeReferralCode(raw)) {
+      if (linkPromo) {
+        rejectPromo(`${giftOn ? "Već imaš nausnice gratis" : `Već imaš popust −${LINK_DISCOUNT_PCT}%`}. Popusti se ne sabiraju.`);
+        return;
+      }
+      const email = form.email.trim();
+      if (!EMAIL_REGEX.test(email)) {
+        rejectPromo("Unesi svoj email pa primeni kod.");
+        return;
+      }
+      setCheckingPromo(true);
+      const { data, error } = await supabase.rpc("public_referral_check", {
+        p_code: raw, p_email: email, p_phone: form.phone.trim() || null,
+      });
+      setCheckingPromo(false);
+      const r = data as ReferralCheck | null;
+      if (error || !r) {
+        rejectPromo("Provera koda nije uspela. Pokušaj ponovo.");
+        return;
+      }
+      if (r.status !== "ok") {
+        rejectPromo(referralRejectMessage(r.status));
+        return;
+      }
+      setPromoStatus("valid");
+      setAppliedPromoCode(r.kind === "referral" ? `ref-${r.code}` : r.code);
+      setPromoKind(r.kind);
+      setReferralFrom(r.kind === "referral" ? r.from : null);
+      return;
+    }
+
     rejectPromo("Nevažeći promo kod.");
   }
 
@@ -1396,31 +1742,63 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     }
   }
 
+  /** The promo code and admin note recorded with a booking - or a waitlist request, for the staff. */
+  function bookingRecord(): { promo: string | null; notes: string | null } {
+    if (voucherActive && voucher) {
+      const used = [
+        voucherSessionOn ? `${(voucher.sessions ?? 0) - voucher.sessionsLeft + 1}. tretman od ${voucher.sessions} (${voucher.regions.join(" + ")})` : null,
+        voucherDrawn > 0 ? `${formatPrice(voucherDrawn)} RSD sa iznosa (ostaje ${formatPrice(voucher.balance - voucherDrawn)})` : null,
+        voucherBonusOn && voucher.bonus ? `gratis ${voucher.bonus}` : null,
+      ].filter(Boolean).join(" + ");
+      return {
+        promo: voucherPromo,
+        notes: `🎁 Paketić br. ${voucher.orderNo}: ${used} · ` +
+          (voucherPrice > 0 ? `doplata ${formatPrice(voucherPrice)} RSD` : "ne naplaćuje se"),
+      };
+    }
+    if (bundleActive) {
+      return {
+        promo: bundlePurchaseCode(bundleSize!, bundleDeal!.finalTotal),
+        notes:
+          `Paket ${bundleSize}× - ukupno ${formatPrice(bundleDeal!.finalTotal)} RSD ` +
+          `(ušteda ${formatPrice(bundleDeal!.savings)} RSD)` +
+          (linkOnBundle ? ` · uračunat popust −${LINK_DISCOUNT_PCT}% (${linkCode})` : ""),
+      };
+    }
+    if (redeemActive) {
+      return { promo: bundleRedeemCode(appliedPromoCode!), notes: `Iskorišćen tretman iz paketa ${appliedPromoCode}` };
+    }
+    if (studentActive) {
+      return { promo: STUDENT_PROMO_CODE, notes: "STUDENTSKI POPUST −20% - proveri indeks pri dolasku!" };
+    }
+    if (referralActive) {
+      return {
+        promo: appliedPromoCode,
+        notes: promoKind === "referral"
+          ? `Preporuka: −${REFERRAL_DISCOUNT_PCT}% (kod drugarice ${referralFrom ?? ""})`.trim()
+          : `Nagrada za preporuku: −${REFERRAL_DISCOUNT_PCT}%`,
+      };
+    }
+    if (linkActive) return { promo: linkCode, notes: null };
+    if (giftActive) return { promo: GIFT_PROMO_CODE, notes: null };
+    return { promo: null, notes: null };
+  }
+
+  /** The treatments as the confirmation email lists them - names and single-session prices. */
+  function emailServices(): { name: string; price: number }[] {
+    return [
+      ...paidServices.map((s) => ({ name: s.name, price: s.price })),
+      ...(giftInBasket ? [{ name: "Nausnice (gratis)", price: 0 }] : []),
+    ];
+  }
+
   async function submitBooking(locationId: LocationId) {
     const nameTrim  = form.name.trim();
     const emailTrim = form.email.trim();
     const phoneTrim = form.phone.trim();
 
     // Resolve the recorded promo code, prices and admin note for this booking.
-    let promoForRecord: string | null = null;
-    let notesForRecord: string | null = null;
-    if (bundleActive) {
-      promoForRecord = bundlePurchaseCode(bundleSize!, bundleDeal!.finalTotal);
-      notesForRecord =
-        `Paket ${bundleSize}× - ukupno ${formatPrice(bundleDeal!.finalTotal)} RSD ` +
-        `(ušteda ${formatPrice(bundleDeal!.savings)} RSD)` +
-        (linkOnBundle ? ` · uračunat popust −${LINK_DISCOUNT_PCT}% (${linkCode})` : "");
-    } else if (redeemActive) {
-      promoForRecord = bundleRedeemCode(appliedPromoCode!);
-      notesForRecord = `Iskorišćen tretman iz paketa ${appliedPromoCode}`;
-    } else if (studentActive) {
-      promoForRecord = STUDENT_PROMO_CODE;
-      notesForRecord = "STUDENTSKI POPUST −20% - proveri indeks pri dolasku!";
-    } else if (linkActive) {
-      promoForRecord = linkCode;
-    } else if (giftActive) {
-      promoForRecord = GIFT_PROMO_CODE;
-    }
+    const { promo: promoForRecord, notes: notesForRecord } = bookingRecord();
     const listForSubmit  = listTotal;
     const finalForSubmit = finalPrice;
 
@@ -1485,13 +1863,21 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
       );
       return;
     }
+    if (result.status === "invalid_promo" && (result.reason === "gift_used" || result.reason === "gift_invalid")) {
+      // Used (or cancelled) meanwhile - read it again; the price on screen follows.
+      setVoucherReloadKey((k) => k + 1);
+      setSubmitError("Paketić ne pokriva ovaj termin - možda je u međuvremenu iskorišćen. Proveri cenu i potvrdi ponovo.");
+      return;
+    }
     if (result.status === "invalid_promo") {
       rejectPromo(
         result.reason === "student_not_first"
           ? "Studentski popust važi samo za prvi tretman."
           : result.reason === "bundle_used"
             ? "Svi tretmani iz ovog paketa su već zakazani."
-            : "Nevažeći promo kod.",
+            : /^(ref|reward)_/.test(result.reason ?? "")
+              ? referralRejectMessage(result.reason)
+              : "Nevažeći promo kod.",
       );
       setSubmitError("Promo kod nije prihvaćen - ukloni ga ili unesi drugi.");
       return;
@@ -1522,10 +1908,7 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
         date:             selectedDate,
         start_time:       selectedTime,
         end_time:         endTime,
-        services:         [
-          ...paidServices.map((s) => ({ name: s.name, price: s.price })),
-          ...(giftInBasket ? [{ name: "Nausnice (gratis)", price: 0 }] : []),
-        ],
+        services:         emailServices(),
         total_duration:   durationForReservation,
         with_consultation: !returningSubmit,
         total_price:      listForSubmit,
@@ -1557,8 +1940,8 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
       { value: usdValue, currency: "USD" },
     );
     // A session from an already-paid bundle is no new sale - the bundle
-    // booking was the conversion.
-    if (!redeemActive) {
+    // booking was the conversion. Same for a gift box: its order was the sale.
+    if (!redeemActive && !voucherActive) {
       afterPaint(() => trackGoogleAdsBooking({
         reservationId,
         value: finalForSubmit,
@@ -1583,7 +1966,8 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   function handleAddToCart() {
     trackEvent("AddToCart", { fbclid: fbclidRef.current || undefined });
     // Packages full for every day in the window: nothing to choose, straight to the date.
-    if (!bundlesOffered) { handleSelectSingle(); return; }
+    // Packages full for every day, or a gift box's visit: straight to the date.
+    if (!plansOffered) { handleSelectSingle(); return; }
     setStep("plan");
   }
 
@@ -1614,13 +1998,647 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     handleInitiateCheckout();
   }
 
+  // ── Lista čekanja ─────────────────────────────────────────────────────────
+  function openWaitlist(from: 3 | 4) {
+    setWaitBack(from);
+    setWaitDays(from === 4 && selectedDate ? [selectedDate] : []);
+    setWaitWindow(WAIT_PRESETS[0].window);
+    setFieldErrors({ name: false, email: false, phone: false, policy: false });
+    setWaitReturningError(false);
+    setWaitError(null);
+    setWaitBusy(null);
+    setStep("waitDays");
+  }
+
+  function toggleWaitDay(date: string) {
+    setWaitDays((d) => (d.includes(date) ? d.filter((x) => x !== date) : [...d, date]));
+  }
+
+  /** A term already free in the window: book it the usual way. */
+  function pickFreeFromWaitlist(date: string, time: string) {
+    setSelectedDate(date);
+    setSelectedTime(time);
+    setSlotTaken(false);
+    handleInitiateCheckout();
+  }
+
+  /**
+   * Writes the request down - nothing is booked: the staff see it in /cekanje,
+   * returning clients first, and call.
+   */
+  async function handleWaitlistSubmit() {
+    if (submitLockRef.current || !studioId) return;
+    if (waitDays.length === 0) { setStep("waitDays"); return; }
+    // The same checks as a booking (handleSubmit), plus "were you here before".
+    const errors = {
+      name: !form.name.trim(),
+      email: !EMAIL_REGEX.test(form.email.trim()),
+      phone: !isValidPhone(form.phone),
+      policy: !acceptedPolicy,
+    };
+    setFieldErrors(errors);
+    setWaitReturningError(waitReturning === null);
+    // In the order of the form.
+    const first = (["name", "email", "phone", "returning", "policy"] as const)
+      .find((k) => (k === "returning" ? waitReturning === null : errors[k]));
+    if (first) {
+      const el = document.getElementById(`bm-${first}`);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+
+    // Shared with the booking: the modal will not close while the request is on its way.
+    submitLockRef.current = true;
+    setWaitSubmitting(true);
+    setWaitError(null);
+    const { promo, notes } = bookingRecord();
+    try {
+      const { data, error } = await supabase.rpc("public_waitlist_join", {
+        p_location:      studioId,
+        p_name:          form.name.trim(),
+        p_email:         form.email.trim(),
+        p_phone:         form.phone.trim(),
+        p_customer_note: customerNote.trim() || null,
+        p_service_ids:   selectedIds,
+        p_promo_code:    promo,
+        p_notes:         notes,
+        p_services:      emailServices(),
+        p_list_price:    Math.round(listTotal),
+        p_dates:         [...waitDays].sort(),
+        p_from_min:      waitWindow.from,
+        p_to_min:        waitWindow.to,
+        p_returning:     waitReturning!,
+      });
+      const status = (data as { status?: string } | null)?.status;
+      if (error || !status) {
+        console.error("[waitlist] join failed:", error);
+        setWaitError("Prijava nije uspela. Proveri internet i pokušaj ponovo.");
+      } else if (status === "too_many") {
+        setWaitError("Već imaš tri prijave na listi čekanja za ovaj studio - javićemo ti se čim se oslobodi termin.");
+      } else if (status !== "ok") {
+        setWaitError("Proveri unete podatke i pokušaj ponovo.");
+      } else {
+        setStep("waitlisted");
+      }
+    } catch (err) {
+      console.error("[waitlist] join failed:", err);
+      setWaitError("Prijava nije uspela. Proveri internet i pokušaj ponovo.");
+    } finally {
+      submitLockRef.current = false;
+      setWaitSubmitting(false);
+    }
+  }
+
+  /** The way onto the waitlist, under the days and under the times. `full`: nothing left to pick. */
+  function waitlistEntry(from: 3 | 4, full: boolean) {
+    return (
+      <button
+        type="button"
+        onClick={() => openWaitlist(from)}
+        className="flex items-center gap-3 w-full p-3.5 sm:p-5 rounded-xl sm:rounded-2xl border-2 border-dashed text-left cursor-pointer transition-colors hover:bg-foreground/3"
+        style={{ borderColor: `${accent.hex}55` }}
+      >
+        <CalendarClock size={20} className="shrink-0" style={{ color: accent.hex }} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm sm:text-base font-semibold font-poppins text-foreground">Prijavi se na listu čekanja</span>
+          <span className="block text-xs sm:text-sm font-poppins text-foreground/55 mt-0.5 leading-snug">
+            {full
+              ? "Svi termini su popunjeni - javićemo ti se kad se oslobodi termin koji ti odgovara."
+              : "Ukoliko ti ne odgovara nijedan termin - javićemo ti se kad se oslobodi."}
+          </span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-foreground/35" aria-hidden="true" />
+      </button>
+    );
+  }
+
   if (!isOpen) return null;
 
   // The gender screen is skipped when the gender is preset, and the plan screen
   // when packages are full, so a skipped screen takes no share.
-  const flow = STEP_ORDER.filter((s) => !(s === 1 && presetGender) && !(s === "plan" && !bundlesOffered));
-  const flowIdx = flow.indexOf(step);
+  const flow = STEP_ORDER.filter((s) => !(s === 1 && presetGender) && !(s === "plan" && !plansOffered));
+  // The waitlist's screens fill the line like the day, time and details steps.
+  const flowIdx = flow.indexOf(step === "waitDays" ? 3 : step === "waitTime" ? 4 : step === "waitForm" ? 5 : step);
   const progress = flowIdx === -1 ? 1 : (flowIdx + 1) / (flow.length + 1);
+
+  /**
+   * The details screen - one for a booking (step 5) and for the waitlist
+   * ("waitForm"): name, email, phone, health note, promo or package code, the
+   * price and the terms. The waitlist asks "were you here before" instead of
+   * the code and the price - the staff settle those when they call.
+   */
+  function contactForm(mode: "book" | "wait") {
+    const wait = mode === "wait";
+    /** Less than 24 h to the term: free cancellation is already past (sql/client_cancel.sql). */
+    const shortNotice = !wait && !!selectedDate && !!selectedTime &&
+      new Date(`${selectedDate}T${selectedTime}:00`).getTime() - Date.now() < 24 * 60 * 60 * 1000;
+    return (
+        // Personal + health data: always masked in Clarity recordings.
+        <div className="flex flex-col gap-4 sm:gap-6" data-clarity-mask="true">
+          {/* What is being booked (or waited for) - the last screen shows it's nearly done. */}
+          {(wait ? waitDays.length > 0 : selectedDate && selectedTime) && (
+            <div className="flex items-center gap-3 px-3.5 sm:px-5 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl border" style={{ borderColor: `${accent.hex}33`, backgroundColor: `${accent.hex}0D` }}>
+              {wait
+                ? <CalendarClock size={18} className="shrink-0" style={{ color: accent.hex }} />
+                : <CalendarCheck size={18} className="shrink-0" style={{ color: accent.hex }} />}
+              <p className="text-xs sm:text-sm font-poppins text-foreground/80 leading-snug">
+                <span className="font-semibold text-foreground">
+                  {wait ? daysLabel(waitDays) : `${formatDateShort(selectedDate)} u ${selectedTime}`}
+                </span>
+                <span className="text-foreground/50">
+                  {" · "}{wait ? `${windowLabel(waitWindow.from, waitWindow.to)} · ` : ""}{studio.name}
+                </span>
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="bm-name" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Ime i prezime *</label>
+            <input
+              id="bm-name"
+              name="name"
+              type="text"
+              autoComplete="name"
+              autoCapitalize="words"
+              enterKeyHint="next"
+              placeholder="Ana Marković"
+              value={form.name}
+              onChange={(e) => { setForm((p) => ({ ...p, name: e.target.value })); setFieldErrors((p) => ({ ...p, name: false })); }}
+              className={`w-full px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 focus:outline-none font-poppins text-sm sm:text-base transition-colors ${fieldErrors.name ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"}`}
+              onFocus={(e) => { if (!fieldErrors.name) e.target.style.borderColor = accent.hex; }}
+              onBlur={(e) => { e.target.style.borderColor = ""; }}
+            />
+            {fieldErrors.name && <p className="text-xs text-red-400 font-poppins mt-1">Unesite ime i prezime.</p>}
+          </div>
+
+          <div>
+            <label htmlFor="bm-email" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Email *</label>
+            <input
+              id="bm-email"
+              name="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="next"
+              placeholder="ana@primer.rs"
+              value={form.email}
+              onChange={(e) => {
+                emailCheckSeqRef.current += 1;
+                setForm((p) => ({ ...p, email: e.target.value }));
+                setFieldErrors((p) => ({ ...p, email: false }));
+                setIsReturningCustomer(null);
+                // Student & bundle codes were verified against the old email.
+                if (promoKind !== "none" || promoStatus === "invalid") {
+                  setPromoStatus("idle");
+                  setAppliedPromoCode(null);
+                  setPromoKind("none");
+                  setPromoErrorMsg(null);
+                }
+              }}
+              className={`w-full px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 focus:outline-none font-poppins text-sm sm:text-base transition-colors ${fieldErrors.email ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"}`}
+              onFocus={(e) => { if (!fieldErrors.email) e.target.style.borderColor = accent.hex; }}
+              onBlur={(e) => {
+                e.target.style.borderColor = "";
+                void runReturningEmailCheck(e.target.value);
+              }}
+            />
+            {fieldErrors.email && <p className="text-xs text-red-400 font-poppins mt-1">Unesite ispravnu email adresu.</p>}
+            {checkingReturningEmail && (
+              <p className="text-xs text-foreground/45 font-poppins mt-1.5">Proveravamo istoriju zakazivanja…</p>
+            )}
+            {!checkingReturningEmail && isReturningCustomer === true && (
+              <p className="text-xs text-foreground/55 font-poppins mt-1.5">
+                😊 Drago nam je što ste opet kod nas.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="bm-phone" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Telefon *</label>
+            <input
+              id="bm-phone"
+              name="tel"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              enterKeyHint="next"
+              placeholder="065 373 8991"
+              value={form.phone}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, phone: e.target.value }));
+                setFieldErrors((p) => ({ ...p, phone: false }));
+              }}
+              className={`w-full px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 focus:outline-none font-poppins text-sm sm:text-base transition-colors ${fieldErrors.phone ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"}`}
+              onFocus={(e) => { if (!fieldErrors.phone) e.target.style.borderColor = accent.hex; }}
+              onBlur={(e) => { e.target.style.borderColor = ""; }}
+            />
+            {fieldErrors.phone && <p className="text-xs text-red-400 font-poppins mt-1">Unesite ispravan broj telefona.</p>}
+          </div>
+
+          {/* Waitlist: were they here before? Returning clients are called first (/cekanje). */}
+          {wait && (
+            <div>
+              <p className="text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Da li si već bio/bila kod nas? *</p>
+              <div
+                id="bm-returning"
+                tabIndex={-1}
+                role="radiogroup"
+                aria-label="Da li si već bio/bila kod nas?"
+                className="grid grid-cols-2 gap-2 sm:gap-3 focus:outline-none"
+              >
+                {([
+                  {
+                    value: true,
+                    title: gender === "muskarci" ? "Već sam bio na tretmanu"
+                      : gender === "zene" ? "Već sam bila na tretmanu"
+                      : "Već sam bio/bila na tretmanu",
+                  },
+                  { value: false, title: "Prvi put dolazim" },
+                ] as const).map((o) => {
+                  const on = waitReturning === o.value;
+                  return (
+                    <button
+                      key={o.title}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => { setWaitReturning(o.value); setWaitReturningError(false); }}
+                      className={`flex items-center gap-2.5 text-left p-3 sm:p-4 rounded-xl sm:rounded-2xl border-2 cursor-pointer transition-colors ${
+                        on ? "" : waitReturningError ? "border-red-400/70 bg-red-500/10" : "border-foreground/10 hover:border-foreground/25"
+                      }`}
+                      style={on ? { borderColor: accent.hex, backgroundColor: `${accent.hex}1A` } : undefined}
+                    >
+                      <span
+                        className={`shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center ${on ? "" : "border-foreground/25"}`}
+                        style={on ? { borderColor: accent.hex } : undefined}
+                        aria-hidden="true"
+                      >
+                        {on && <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: accent.hex }} />}
+                      </span>
+                      <span className="text-sm sm:text-base font-semibold font-poppins leading-snug" style={on ? { color: accent.hex } : undefined}>
+                        {o.title}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {waitReturningError && <p className="text-xs text-red-400 font-poppins mt-1">Izaberi jednu od dve opcije.</p>}
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="bm-note" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Zdravstvena napomena <span className="text-foreground/35">(opcionalno)</span></label>
+            <textarea
+              id="bm-note"
+              name="note"
+              autoComplete="off"
+              value={customerNote}
+              onChange={(e) => setCustomerNote(e.target.value)}
+              placeholder="Hronične bolesti, alergije ili lekovi"
+              rows={2}
+              maxLength={500}
+              className="w-full px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 border-foreground/10 focus:outline-none font-poppins text-sm sm:text-base transition-colors resize-none"
+              onFocus={(e) => (e.target.style.borderColor = accent.hex)}
+              onBlur={(e) => (e.target.style.borderColor = "")}
+            />
+          </div>
+
+          {/* Promo / bundle code - hidden while buying a bundle (mutually exclusive), and on the waitlist */}
+          {!wait && !bundleActive && !voucherActive && (
+            <div>
+              <p className="text-xs sm:text-sm font-semibold tracking-widest text-foreground/40 font-poppins mb-2">PROMO ILI KOD PAKETA</p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  name="promo"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="done"
+                  placeholder="Unesi kod"
+                  aria-label="Promo ili kod paketa"
+                  value={promoCode}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    if (promoCode.trim() && !checkingReturningEmail && !checkingPromo) void handleApplyPromo();
+                  }}
+                  onChange={(e) => {
+                    setPromoCode(e.target.value);
+                    setPromoStatus("idle");
+                    setAppliedPromoCode(null);
+                    setPromoKind("none");
+                    setPromoErrorMsg(null);
+                  }}
+                  disabled={checkingReturningEmail || checkingPromo}
+                  className="flex-1 min-w-0 px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 border-foreground/10 focus:outline-none font-poppins text-sm sm:text-base transition-colors disabled:opacity-60"
+                  onFocus={(e) => (e.target.style.borderColor = accent.hex)}
+                  onBlur={(e) => (e.target.style.borderColor = "")}
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyPromo}
+                  disabled={!promoCode.trim() || checkingReturningEmail || checkingPromo}
+                  className="shrink-0 px-4 sm:px-7 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl text-sm sm:text-base font-semibold tracking-wide font-poppins bm-metal transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ backgroundColor: accent.hex }}
+                >
+                  {checkingPromo ? "…" : "Primeni"}
+                </button>
+              </div>
+              {!promoCode && promoKind === "none" && isReturningCustomer !== true && !linkPromo && (
+                <button
+                  type="button"
+                  onClick={() => { setPromoCode(STUDENT_PROMO_CODE); setPromoStatus("idle"); setPromoErrorMsg(null); }}
+                  className="mt-2 text-xs sm:text-sm font-poppins text-foreground/45 hover:text-foreground/70 underline underline-offset-2 cursor-pointer transition-colors"
+                >
+                  Student? −20% na prvi tretman
+                </button>
+              )}
+              {referralActive && (
+                <p className="text-xs sm:text-sm text-emerald-400 font-poppins mt-2">
+                  {promoKind === "referral"
+                    ? `Kod drugarice${referralFrom ? ` ${referralFrom}` : ""} - −${REFERRAL_DISCOUNT_PCT}% na prvi tretman.`
+                    : `Poklon za preporuku - −${REFERRAL_DISCOUNT_PCT}% na ovaj tretman.`}
+                </p>
+              )}
+              {promoStatus === "valid" && redeemActive && (
+                <p className="text-xs text-emerald-400 font-poppins mt-2">
+                  Paket potvrđen - ovaj tretman je već plaćen. Cena: 0 RSD.
+                </p>
+              )}
+              {/* Deliberately amber, not green: the discount is conditional and
+                  the condition is the whole point of the message. */}
+              {studentActive && (
+                <div className="flex items-start gap-2.5 mt-2 p-3 sm:p-3.5 rounded-xl bg-amber-400/10 border-2 border-amber-400/50">
+                  <AlertCircle size={18} className="text-amber-400 shrink-0 mt-px" />
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold font-poppins text-amber-200">
+                      Studentski popust −20% primenjen
+                    </p>
+                    <p className="text-[11px] sm:text-xs font-poppins text-amber-300 leading-snug mt-0.5">
+                      Obavezno ponesi indeks na tretman. Bez indeksa popust ne važi i plaćaš punu cenu.
+                    </p>
+                  </div>
+                </div>
+              )}
+              {promoStatus === "invalid" && (
+                <p className="text-xs text-red-400 font-poppins mt-2">
+                  {promoErrorMsg ?? "Nevažeći promo kod."}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Price summary with savings */}
+          {!wait && selectedIds.length > 0 && (
+            <div className="rounded-2xl sm:rounded-3xl bg-foreground/4 p-4 sm:p-6">
+              <p className="text-[10px] sm:text-xs font-semibold tracking-widest text-foreground/40 font-poppins mb-2 sm:mb-3">PREGLED CENE</p>
+              {/* Selected regions */}
+              <div className="mb-3">
+                {paidServices.map((s) => (
+                  <div key={s.id} className="flex justify-between items-center py-0.5">
+                    <span className="text-xs sm:text-sm font-poppins text-foreground/60">{s.name}</span>
+                    <span className="text-xs sm:text-sm font-poppins text-foreground/40">{formatPrice(s.price)} RSD</span>
+                  </div>
+                ))}
+                {giftInBasket && (
+                  <div className="flex justify-between items-center py-0.5">
+                    <span className="text-xs sm:text-sm font-poppins text-foreground/60">Nausnice</span>
+                    <span className="text-xs sm:text-sm font-poppins font-semibold text-emerald-300">Gratis</span>
+                  </div>
+                )}
+                {bundleActive && (
+                  <div className="flex justify-between items-center py-0.5 mt-1">
+                    <span className="text-xs sm:text-sm font-poppins text-foreground/60 font-semibold">Paket - {bundleSize} tretmana</span>
+                    <span className="text-xs sm:text-sm font-poppins text-foreground/40">× {bundleSize}</span>
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-foreground/10 pt-2.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-sm sm:text-base font-poppins text-foreground/50">
+                    {bundleActive ? `Redovna cena (${bundleSize}×)` : "Redovna cena"}
+                  </span>
+                  <span className={`text-sm sm:text-base font-poppins font-semibold ${voucherActive || bundleActive || redeemActive || studentActive || referralActive || linkActive || giftActive ? "text-foreground/40 line-through" : "font-bold text-foreground"}`}>
+                    {formatPrice(listTotal)} RSD
+                  </span>
+                </div>
+                {studentActive && (
+                  <div className="flex justify-between items-center mt-1.5">
+                    <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Studentska cena<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−20%</span></span>
+                    <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
+                  </div>
+                )}
+                {referralActive && (
+                  <div className="flex justify-between items-center mt-1.5">
+                    <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">{promoKind === "referral" ? "Poklon drugarice" : "Tvoj poklon"}<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−{REFERRAL_DISCOUNT_PCT}%</span></span>
+                    <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
+                  </div>
+                )}
+                {giftActive && (
+                  <div className="flex justify-between items-center mt-1.5">
+                    <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Cena<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">Nausnice gratis</span></span>
+                    <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
+                  </div>
+                )}
+                {linkActive && (
+                  <div className="flex justify-between items-center mt-1.5">
+                    <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Cena sa popustom<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−{LINK_DISCOUNT_PCT}%</span></span>
+                    <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
+                  </div>
+                )}
+                {bundleActive && (
+                  <div className="flex justify-between items-center mt-1.5">
+                    <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Cena paketa<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−{bundleDeal!.pct}%</span></span>
+                    <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
+                  </div>
+                )}
+                {voucherActive && voucher && (
+                  <>
+                    <div className="flex justify-between items-center mt-1.5">
+                      <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">
+                        Plaća paketić
+                        <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">
+                          <Gift size={11} /> br. {voucher.orderNo}
+                        </span>
+                      </span>
+                      <span className="text-sm sm:text-base font-poppins font-semibold text-emerald-300">−{formatPrice(voucherCovered)} RSD</span>
+                    </div>
+                    <div className="flex justify-between items-center mt-1.5">
+                      <span className="text-sm sm:text-base font-poppins text-foreground/85 font-semibold">
+                        {voucherPrice > 0 ? "Doplaćuješ u studiju" : "Plaćaš u studiju"}
+                      </span>
+                      <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(voucherPrice)} RSD</span>
+                    </div>
+                  </>
+                )}
+                {redeemActive && (
+                  <div className="flex justify-between items-center mt-1.5">
+                    <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Plaćeno u paketu</span>
+                    <span className="text-base sm:text-lg font-poppins font-bold text-foreground">0 RSD</span>
+                  </div>
+                )}
+                {savingsVsList > 0 && !voucherActive && (
+                  <div className="flex justify-between items-center mt-2.5 px-3 py-2 rounded-xl bg-emerald-400/10 border border-emerald-400/20">
+                    <span className="text-xs sm:text-sm font-poppins font-semibold text-emerald-300">Ušteda</span>
+                    <span className="text-sm sm:text-base font-poppins font-bold text-emerald-300">{formatPrice(savingsVsList)} RSD</span>
+                  </div>
+                )}
+                {studentActive && (
+                  <p className="text-[11px] sm:text-[13px] font-poppins text-amber-300 font-semibold leading-snug mt-2.5 pt-2.5 border-t border-foreground/8">
+                    Ova cena važi uz indeks. Bez njega se naplaćuje {formatPrice(listTotal)} RSD.
+                  </p>
+                )}
+                {bundleActive && (
+                  <p className="text-[11px] sm:text-[13px] font-poppins text-foreground/45 leading-snug mt-2.5 pt-2.5 border-t border-foreground/8">
+                    {PAYMENT_TERMS}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Booked for less than 24 h ahead - said before the button, not found out later. */}
+          {shortNotice && (
+            <div className="flex items-start gap-2.5 p-3 sm:p-3.5 rounded-xl bg-amber-400/10 border-2 border-amber-400/50">
+              <AlertCircle size={18} className="text-amber-400 shrink-0 mt-px" />
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold font-poppins text-amber-200">Termin je za manje od 24 sata</p>
+                <p className="text-[11px] sm:text-xs font-poppins text-amber-300 leading-snug mt-0.5">
+                  Za njega besplatno otkazivanje više ne važi: ako ga otkažeš ili ne dođeš, pri sledećem dolasku
+                  plaćaš 50% cene tretmana - osim ako je razlog zdravstveni ili hitan slučaj.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Terms + privacy policy - explicit consent, required before booking */}
+          <div>
+            <label
+              className={`flex gap-3 sm:gap-4 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 cursor-pointer transition-colors ${
+                fieldErrors.policy ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"
+              }`}
+            >
+              <input
+                id="bm-policy"
+                type="checkbox"
+                checked={acceptedPolicy}
+                onChange={(e) => {
+                  setAcceptedPolicy(e.target.checked);
+                  setFieldErrors((p) => ({ ...p, policy: false }));
+                }}
+                className="mt-0.5 w-4 h-4 sm:w-5 sm:h-5 shrink-0 cursor-pointer"
+                style={{ accentColor: accent.hex }}
+              />
+              <span className="flex-1 text-xs sm:text-sm md:text-base font-semibold text-foreground/80 font-poppins leading-relaxed">
+                Prihvatam uslove korišćenja i politiku privatnosti.
+                <span className="block text-[11px] sm:text-xs font-normal text-foreground/50 mt-0.5">
+                  {wait
+                    ? "Tvoje podatke koristimo samo da te pozovemo kad se oslobodi termin."
+                    : shortNotice
+                      ? "Do termina je manje od 24h - otkazivanje ili nedolazak se naplaćuju 50%."
+                      : "Besplatno otkazivanje ili pomeranje najkasnije 24h pre termina."}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowPolicyInfo(true); }}
+                className="shrink-0 mt-0.5 text-foreground/35 hover:text-foreground/60 transition-colors cursor-pointer"
+                aria-label="Prikaži uslove korišćenja i politiku privatnosti"
+              >
+                <Info size={16} className="sm:w-5 sm:h-5" />
+              </button>
+            </label>
+            {fieldErrors.policy && (
+              <p className="text-xs text-red-400 font-poppins mt-1">Potrebno je prihvatiti uslove korišćenja i politiku privatnosti.</p>
+            )}
+          </div>
+
+          {/* Terms + privacy summary - large-text modal, opened via the info icon above */}
+          {showPolicyInfo && (
+            <div
+              className="fixed inset-0 z-[60] flex items-center justify-center p-6"
+              onClick={() => setShowPolicyInfo(false)}
+            >
+              <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+              <div
+                className="relative bg-[var(--bm-surface)] border border-foreground/10 rounded-2xl shadow-2xl max-w-md w-full p-6"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-4 mb-4">
+                  <h3 className="text-xl font-bold font-playfair">Uslovi i privatnost</h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowPolicyInfo(false)}
+                    className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full hover:bg-foreground/5 transition-colors cursor-pointer"
+                    aria-label="Zatvori"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <p className="text-base font-poppins text-foreground/75 leading-relaxed">
+                  Termin mogu besplatno da otkažem ili pomerim najkasnije 24 sata pre tretmana.
+                  Ako otkažem u poslednja 24 sata <span className="font-semibold text-foreground/90">bez opravdanog razloga</span> ili
+                  se ne pojavim, naplaćuje se 50% cene tretmana pri sledećem dolasku. To važi i za termin
+                  zakazan manje od 24 sata unapred.
+                </p>
+                {wait && (
+                  <p className="text-base font-poppins text-foreground/75 leading-relaxed mt-4">
+                    Prijava na listu čekanja ne zakazuje termin. Kad se oslobodi termin koji mi odgovara, studio
+                    me zove, a termin važi tek kad ga potvrdim.
+                  </p>
+                )}
+                <p className="text-sm font-poppins text-foreground/50 leading-snug mt-4">
+                  Bolest, povreda ili hitan slučaj se ne naplaćuju - samo nas obavestite i naći ćemo novi termin.
+                </p>
+                <p className="text-base font-poppins text-foreground/75 leading-relaxed mt-4">
+                  Vaše ime, telefon i email koristimo za zakazivanje i komunikaciju u vezi sa
+                  terminom. Vaše podatke ne prodajemo.
+                </p>
+                <div className="flex flex-wrap gap-x-5 gap-y-2 mt-5 text-sm font-poppins font-semibold">
+                  <a
+                    href="/uslovi-koriscenja#uslovi"
+                    target="_blank"
+                    rel="noopener"
+                    className="underline underline-offset-4 decoration-foreground/25 hover:decoration-foreground/60 transition-colors"
+                    style={{ color: accent.hex }}
+                  >
+                    Uslovi korišćenja
+                  </a>
+                  <a
+                    href="/uslovi-koriscenja#privatnost"
+                    target="_blank"
+                    rel="noopener"
+                    className="underline underline-offset-4 decoration-foreground/25 hover:decoration-foreground/60 transition-colors"
+                    style={{ color: accent.hex }}
+                  >
+                    Politika privatnosti
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {wait && (
+            <p className="text-[11px] sm:text-xs font-poppins text-foreground/45 leading-snug">
+              Prijava ne zakazuje termin: kad se oslobodi, zovemo te na broj koji si uneo/la.
+            </p>
+          )}
+
+          {(wait ? waitError : submitError) && (
+            <div className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-red-500/10 text-red-300 text-sm sm:text-base font-poppins">
+              <AlertCircle size={15} className="shrink-0" />
+              {wait ? waitError : submitError}
+            </div>
+          )}
+        </div>
+    );
+  }
 
   // ── Render ────────────────────────────────────────────────────────────────
   // z-80: iznad SocialProofToast (z-60), da guarantee banner nikad ne ostane ispod njega
@@ -1724,7 +2742,7 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
         {/* Header - from sm up, content lives in the centered COL_W column */}
         <div className={`flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-6 pb-2 sm:pb-4 shrink-0 ${COL_W}`}>
           <div className="flex items-center gap-3">
-            {(step === "location" || step === 1 || step === 2 || step === "plan" || step === 3 || step === 4 || step === 5 || step === "preparation") && (
+            {(step === "location" || step === 1 || step === 2 || step === "plan" || step === 3 || step === 4 || step === 5 || step === "preparation" || (WAIT_STEPS as readonly Step[]).includes(step)) && (
               <button onClick={handleBack} className="w-9 h-9 sm:w-11 sm:h-11 flex items-center justify-center rounded-full hover:bg-foreground/5 transition-colors cursor-pointer" aria-label="Nazad">
                 <ArrowLeft size={18} className="sm:w-[22px] sm:h-[22px]" />
               </button>
@@ -1751,7 +2769,20 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
               style={{ width: `${progress * 100}%`, ...(gender ? { backgroundColor: accent.hex } : {}) }}
             />
           </div>
-          {linkPromo && !offerLeftOut && step !== "success" && step !== "preparation" && (
+          {voucherCode && step !== "success" && step !== "preparation" && (
+            <VoucherBanner
+              lookup={voucherLookup}
+              accentHex={accent.hex}
+              editable={step === "location" || step === 1 || step === 2}
+              sessionOn={voucherSessionOn}
+              bonusOn={voucherBonusOn}
+              price={voucherActive ? voucherPrice : null}
+              onToggleSession={toggleVoucherSession}
+              onToggleBonus={toggleVoucherBonus}
+              onDrop={dropVoucher}
+            />
+          )}
+          {linkPromo && !voucherCode && !offerLeftOut && step !== "success" && step !== "preparation" && (
             giftSwitchable ? (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-3 font-poppins">
                 <span className="text-[11px] sm:text-xs font-semibold text-foreground/60">Tvoj poklon · Novi Sad</span>
@@ -2375,7 +3406,8 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
                   })}
                 </div>
               )}
-              <CallUsHint />
+              {!loadingBookableDays && !availabilityError && availability &&
+                waitlistEntry(3, bookableDayOptions.length === 0)}
             </div>
           )}
 
@@ -2431,394 +3463,13 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
                   ))}
                 </div>
               )}
-              <CallUsHint />
+              {slotsReady && !loadingSlots && !slotsError &&
+                waitlistEntry(4, availableSlots.length === 0)}
             </div>
           )}
 
           {/* ══ STEP 5: Vaši podaci only ══════════════════════════════════════════════ */}
-          {step === 5 && (
-            // Personal + health data: always masked in Clarity recordings.
-            <div className="flex flex-col gap-4 sm:gap-6" data-clarity-mask="true">
-              {/* What is being booked - the last screen shows it's nearly done. */}
-              {selectedDate && selectedTime && (
-                <div className="flex items-center gap-3 px-3.5 sm:px-5 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl border" style={{ borderColor: `${accent.hex}33`, backgroundColor: `${accent.hex}0D` }}>
-                  <CalendarCheck size={18} className="shrink-0" style={{ color: accent.hex }} />
-                  <p className="text-xs sm:text-sm font-poppins text-foreground/80 leading-snug">
-                    <span className="font-semibold text-foreground">{formatDateShort(selectedDate)} u {selectedTime}</span>
-                    <span className="text-foreground/50"> · {studio.name}</span>
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <label htmlFor="bm-name" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Ime i prezime *</label>
-                <input
-                  id="bm-name"
-                  name="name"
-                  type="text"
-                  autoComplete="name"
-                  autoCapitalize="words"
-                  enterKeyHint="next"
-                  placeholder="Ana Marković"
-                  value={form.name}
-                  onChange={(e) => { setForm((p) => ({ ...p, name: e.target.value })); setFieldErrors((p) => ({ ...p, name: false })); }}
-                  className={`w-full px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 focus:outline-none font-poppins text-sm sm:text-base transition-colors ${fieldErrors.name ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"}`}
-                  onFocus={(e) => { if (!fieldErrors.name) e.target.style.borderColor = accent.hex; }}
-                  onBlur={(e) => { e.target.style.borderColor = ""; }}
-                />
-                {fieldErrors.name && <p className="text-xs text-red-400 font-poppins mt-1">Unesite ime i prezime.</p>}
-              </div>
-
-              <div>
-                <label htmlFor="bm-email" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Email *</label>
-                <input
-                  id="bm-email"
-                  name="email"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  enterKeyHint="next"
-                  placeholder="ana@primer.rs"
-                  value={form.email}
-                  onChange={(e) => {
-                    emailCheckSeqRef.current += 1;
-                    setForm((p) => ({ ...p, email: e.target.value }));
-                    setFieldErrors((p) => ({ ...p, email: false }));
-                    setIsReturningCustomer(null);
-                    // Student & bundle codes were verified against the old email.
-                    if (promoKind !== "none" || promoStatus === "invalid") {
-                      setPromoStatus("idle");
-                      setAppliedPromoCode(null);
-                      setPromoKind("none");
-                      setPromoErrorMsg(null);
-                    }
-                  }}
-                  className={`w-full px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 focus:outline-none font-poppins text-sm sm:text-base transition-colors ${fieldErrors.email ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"}`}
-                  onFocus={(e) => { if (!fieldErrors.email) e.target.style.borderColor = accent.hex; }}
-                  onBlur={(e) => {
-                    e.target.style.borderColor = "";
-                    void runReturningEmailCheck(e.target.value);
-                  }}
-                />
-                {fieldErrors.email && <p className="text-xs text-red-400 font-poppins mt-1">Unesite ispravnu email adresu.</p>}
-                {checkingReturningEmail && (
-                  <p className="text-xs text-foreground/45 font-poppins mt-1.5">Proveravamo istoriju zakazivanja…</p>
-                )}
-                {!checkingReturningEmail && isReturningCustomer === true && (
-                  <p className="text-xs text-foreground/55 font-poppins mt-1.5">
-                    😊 Drago nam je što ste opet kod nas.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="bm-phone" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Telefon *</label>
-                <input
-                  id="bm-phone"
-                  name="tel"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  enterKeyHint="next"
-                  placeholder="065 373 8991"
-                  value={form.phone}
-                  onChange={(e) => {
-                    setForm((p) => ({ ...p, phone: e.target.value }));
-                    setFieldErrors((p) => ({ ...p, phone: false }));
-                  }}
-                  className={`w-full px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 focus:outline-none font-poppins text-sm sm:text-base transition-colors ${fieldErrors.phone ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"}`}
-                  onFocus={(e) => { if (!fieldErrors.phone) e.target.style.borderColor = accent.hex; }}
-                  onBlur={(e) => { e.target.style.borderColor = ""; }}
-                />
-                {fieldErrors.phone && <p className="text-xs text-red-400 font-poppins mt-1">Unesite ispravan broj telefona.</p>}
-              </div>
-
-              <div>
-                <label htmlFor="bm-note" className="block text-xs sm:text-sm text-foreground/50 font-poppins mb-1 sm:mb-1.5">Zdravstvena napomena <span className="text-foreground/35">(opcionalno)</span></label>
-                <textarea
-                  id="bm-note"
-                  name="note"
-                  autoComplete="off"
-                  value={customerNote}
-                  onChange={(e) => setCustomerNote(e.target.value)}
-                  placeholder="Hronične bolesti, alergije ili lekovi"
-                  rows={2}
-                  maxLength={500}
-                  className="w-full px-4 sm:px-5 py-2.5 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 border-foreground/10 focus:outline-none font-poppins text-sm sm:text-base transition-colors resize-none"
-                  onFocus={(e) => (e.target.style.borderColor = accent.hex)}
-                  onBlur={(e) => (e.target.style.borderColor = "")}
-                />
-              </div>
-
-              {/* Promo / bundle code - hidden while buying a bundle (mutually exclusive) */}
-              {!bundleActive && (
-                <div>
-                  <p className="text-xs sm:text-sm font-semibold tracking-widest text-foreground/40 font-poppins mb-2">PROMO ILI KOD PAKETA</p>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      name="promo"
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      enterKeyHint="done"
-                      placeholder="Unesi kod"
-                      aria-label="Promo ili kod paketa"
-                      value={promoCode}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter") return;
-                        e.preventDefault();
-                        if (promoCode.trim() && !checkingReturningEmail && !checkingPromo) void handleApplyPromo();
-                      }}
-                      onChange={(e) => {
-                        setPromoCode(e.target.value);
-                        setPromoStatus("idle");
-                        setAppliedPromoCode(null);
-                        setPromoKind("none");
-                        setPromoErrorMsg(null);
-                      }}
-                      disabled={checkingReturningEmail || checkingPromo}
-                      className="flex-1 min-w-0 px-4 sm:px-5 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl border-2 border-foreground/10 focus:outline-none font-poppins text-sm sm:text-base transition-colors disabled:opacity-60"
-                      onFocus={(e) => (e.target.style.borderColor = accent.hex)}
-                      onBlur={(e) => (e.target.style.borderColor = "")}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleApplyPromo}
-                      disabled={!promoCode.trim() || checkingReturningEmail || checkingPromo}
-                      className="shrink-0 px-4 sm:px-7 py-3 sm:py-3.5 rounded-xl sm:rounded-2xl text-sm sm:text-base font-semibold tracking-wide font-poppins bm-metal transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      style={{ backgroundColor: accent.hex }}
-                    >
-                      {checkingPromo ? "…" : "Primeni"}
-                    </button>
-                  </div>
-                  {!promoCode && promoKind === "none" && isReturningCustomer !== true && !linkPromo && (
-                    <button
-                      type="button"
-                      onClick={() => { setPromoCode(STUDENT_PROMO_CODE); setPromoStatus("idle"); setPromoErrorMsg(null); }}
-                      className="mt-2 text-xs sm:text-sm font-poppins text-foreground/45 hover:text-foreground/70 underline underline-offset-2 cursor-pointer transition-colors"
-                    >
-                      Student? −20% na prvi tretman
-                    </button>
-                  )}
-                  {promoStatus === "valid" && redeemActive && (
-                    <p className="text-xs text-emerald-400 font-poppins mt-2">
-                      Paket potvrđen - ovaj tretman je već plaćen. Cena: 0 RSD.
-                    </p>
-                  )}
-                  {/* Deliberately amber, not green: the discount is conditional and
-                      the condition is the whole point of the message. */}
-                  {studentActive && (
-                    <div className="flex items-start gap-2.5 mt-2 p-3 sm:p-3.5 rounded-xl bg-amber-400/10 border-2 border-amber-400/50">
-                      <AlertCircle size={18} className="text-amber-400 shrink-0 mt-px" />
-                      <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-bold font-poppins text-amber-200">
-                          Studentski popust −20% primenjen
-                        </p>
-                        <p className="text-[11px] sm:text-xs font-poppins text-amber-300 leading-snug mt-0.5">
-                          Obavezno ponesi indeks na tretman. Bez indeksa popust ne važi i plaćaš punu cenu.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                  {promoStatus === "invalid" && (
-                    <p className="text-xs text-red-400 font-poppins mt-2">
-                      {promoErrorMsg ?? "Nevažeći promo kod."}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Price summary with savings */}
-              {selectedIds.length > 0 && (
-                <div className="rounded-2xl sm:rounded-3xl bg-foreground/4 p-4 sm:p-6">
-                  <p className="text-[10px] sm:text-xs font-semibold tracking-widest text-foreground/40 font-poppins mb-2 sm:mb-3">PREGLED CENE</p>
-                  {/* Selected regions */}
-                  <div className="mb-3">
-                    {paidServices.map((s) => (
-                      <div key={s.id} className="flex justify-between items-center py-0.5">
-                        <span className="text-xs sm:text-sm font-poppins text-foreground/60">{s.name}</span>
-                        <span className="text-xs sm:text-sm font-poppins text-foreground/40">{formatPrice(s.price)} RSD</span>
-                      </div>
-                    ))}
-                    {giftInBasket && (
-                      <div className="flex justify-between items-center py-0.5">
-                        <span className="text-xs sm:text-sm font-poppins text-foreground/60">Nausnice</span>
-                        <span className="text-xs sm:text-sm font-poppins font-semibold text-emerald-300">Gratis</span>
-                      </div>
-                    )}
-                    {bundleActive && (
-                      <div className="flex justify-between items-center py-0.5 mt-1">
-                        <span className="text-xs sm:text-sm font-poppins text-foreground/60 font-semibold">Paket - {bundleSize} tretmana</span>
-                        <span className="text-xs sm:text-sm font-poppins text-foreground/40">× {bundleSize}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="border-t border-foreground/10 pt-2.5">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm sm:text-base font-poppins text-foreground/50">
-                        {bundleActive ? `Redovna cena (${bundleSize}×)` : "Redovna cena"}
-                      </span>
-                      <span className={`text-sm sm:text-base font-poppins font-semibold ${bundleActive || redeemActive || studentActive || linkActive || giftActive ? "text-foreground/40 line-through" : "font-bold text-foreground"}`}>
-                        {formatPrice(listTotal)} RSD
-                      </span>
-                    </div>
-                    {studentActive && (
-                      <div className="flex justify-between items-center mt-1.5">
-                        <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Studentska cena<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−20%</span></span>
-                        <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
-                      </div>
-                    )}
-                    {giftActive && (
-                      <div className="flex justify-between items-center mt-1.5">
-                        <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Cena<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">Nausnice gratis</span></span>
-                        <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
-                      </div>
-                    )}
-                    {linkActive && (
-                      <div className="flex justify-between items-center mt-1.5">
-                        <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Cena sa popustom<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−{LINK_DISCOUNT_PCT}%</span></span>
-                        <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
-                      </div>
-                    )}
-                    {bundleActive && (
-                      <div className="flex justify-between items-center mt-1.5">
-                        <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Cena paketa<span className="text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">−{bundleDeal!.pct}%</span></span>
-                        <span className="text-base sm:text-lg font-poppins font-bold text-foreground">{formatPrice(finalPrice)} RSD</span>
-                      </div>
-                    )}
-                    {redeemActive && (
-                      <div className="flex justify-between items-center mt-1.5">
-                        <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">Plaćeno u paketu</span>
-                        <span className="text-base sm:text-lg font-poppins font-bold text-foreground">0 RSD</span>
-                      </div>
-                    )}
-                    {savingsVsList > 0 && (
-                      <div className="flex justify-between items-center mt-2.5 px-3 py-2 rounded-xl bg-emerald-400/10 border border-emerald-400/20">
-                        <span className="text-xs sm:text-sm font-poppins font-semibold text-emerald-300">Ušteda</span>
-                        <span className="text-sm sm:text-base font-poppins font-bold text-emerald-300">{formatPrice(savingsVsList)} RSD</span>
-                      </div>
-                    )}
-                    {studentActive && (
-                      <p className="text-[11px] sm:text-[13px] font-poppins text-amber-300 font-semibold leading-snug mt-2.5 pt-2.5 border-t border-foreground/8">
-                        Ova cena važi uz indeks. Bez njega se naplaćuje {formatPrice(listTotal)} RSD.
-                      </p>
-                    )}
-                    {bundleActive && (
-                      <p className="text-[11px] sm:text-[13px] font-poppins text-foreground/45 leading-snug mt-2.5 pt-2.5 border-t border-foreground/8">
-                        {PAYMENT_TERMS}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Terms + privacy policy - explicit consent, required before booking */}
-              <div>
-                <label
-                  className={`flex gap-3 sm:gap-4 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border-2 cursor-pointer transition-colors ${
-                    fieldErrors.policy ? "border-red-400/70 bg-red-500/10" : "border-foreground/10"
-                  }`}
-                >
-                  <input
-                    id="bm-policy"
-                    type="checkbox"
-                    checked={acceptedPolicy}
-                    onChange={(e) => {
-                      setAcceptedPolicy(e.target.checked);
-                      setFieldErrors((p) => ({ ...p, policy: false }));
-                    }}
-                    className="mt-0.5 w-4 h-4 sm:w-5 sm:h-5 shrink-0 cursor-pointer"
-                    style={{ accentColor: accent.hex }}
-                  />
-                  <span className="flex-1 text-xs sm:text-sm md:text-base font-semibold text-foreground/80 font-poppins leading-relaxed">
-                    Prihvatam uslove korišćenja i politiku privatnosti.
-                    <span className="block text-[11px] sm:text-xs font-normal text-foreground/50 mt-0.5">Besplatno otkazivanje ili pomeranje do 24h pre termina.</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowPolicyInfo(true); }}
-                    className="shrink-0 mt-0.5 text-foreground/35 hover:text-foreground/60 transition-colors cursor-pointer"
-                    aria-label="Prikaži uslove korišćenja i politiku privatnosti"
-                  >
-                    <Info size={16} className="sm:w-5 sm:h-5" />
-                  </button>
-                </label>
-                {fieldErrors.policy && (
-                  <p className="text-xs text-red-400 font-poppins mt-1">Potrebno je prihvatiti uslove korišćenja i politiku privatnosti.</p>
-                )}
-              </div>
-
-              {/* Terms + privacy summary - large-text modal, opened via the info icon above */}
-              {showPolicyInfo && (
-                <div
-                  className="fixed inset-0 z-[60] flex items-center justify-center p-6"
-                  onClick={() => setShowPolicyInfo(false)}
-                >
-                  <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-                  <div
-                    className="relative bg-[var(--bm-surface)] border border-foreground/10 rounded-2xl shadow-2xl max-w-md w-full p-6"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-start justify-between gap-4 mb-4">
-                      <h3 className="text-xl font-bold font-playfair">Uslovi i privatnost</h3>
-                      <button
-                        type="button"
-                        onClick={() => setShowPolicyInfo(false)}
-                        className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full hover:bg-foreground/5 transition-colors cursor-pointer"
-                        aria-label="Zatvori"
-                      >
-                        <X size={18} />
-                      </button>
-                    </div>
-                    <p className="text-base font-poppins text-foreground/75 leading-relaxed">
-                      Termin mogu besplatno da otkažem ili pomerim najkasnije 24 sata pre tretmana.
-                      Ako otkažem u poslednja 24 sata <span className="font-semibold text-foreground/90">bez opravdanog razloga</span> ili
-                      se ne pojavim, naplaćuje se 50% cene tretmana pri sledećem zakazivanju.
-                    </p>
-                    <p className="text-sm font-poppins text-foreground/50 leading-snug mt-4">
-                      Bolest, povreda ili hitan slučaj se ne naplaćuju - samo nas obavestite i naći ćemo novi termin.
-                    </p>
-                    <p className="text-base font-poppins text-foreground/75 leading-relaxed mt-4">
-                      Vaše ime, telefon i email koristimo za zakazivanje i komunikaciju u vezi sa
-                      terminom. Vaše podatke ne prodajemo.
-                    </p>
-                    <div className="flex flex-wrap gap-x-5 gap-y-2 mt-5 text-sm font-poppins font-semibold">
-                      <a
-                        href="/uslovi-koriscenja#uslovi"
-                        target="_blank"
-                        rel="noopener"
-                        className="underline underline-offset-4 decoration-foreground/25 hover:decoration-foreground/60 transition-colors"
-                        style={{ color: accent.hex }}
-                      >
-                        Uslovi korišćenja
-                      </a>
-                      <a
-                        href="/uslovi-koriscenja#privatnost"
-                        target="_blank"
-                        rel="noopener"
-                        className="underline underline-offset-4 decoration-foreground/25 hover:decoration-foreground/60 transition-colors"
-                        style={{ color: accent.hex }}
-                      >
-                        Politika privatnosti
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {submitError && (
-                <div className="flex items-center gap-2 sm:gap-3 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-red-500/10 text-red-300 text-sm sm:text-base font-poppins">
-                  <AlertCircle size={15} />
-                  {submitError}
-                </div>
-              )}
-            </div>
-          )}
+          {(step === 5 || step === "waitForm") && contactForm(step === 5 ? "book" : "wait")}
 
           {/* ══ SUCCESS ════════════════════════════════════════════════════ */}
           {step === "success" && (
@@ -2835,15 +3486,56 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
               listTotal={listTotal}
               finalPrice={finalPrice}
               discount={
-                bundleActive ? { kind: "bundle", size: bundleSize!, pct: bundleDeal!.pct }
+                voucherActive ? { kind: "poklon" }
+                : bundleActive ? { kind: "bundle", size: bundleSize!, pct: bundleDeal!.pct }
                 : redeemActive ? { kind: "redeem" }
                 : studentActive ? { kind: "student" }
+                : referralActive ? { kind: "promo" }
                 : linkActive ? { kind: "link" }
                 : giftActive ? { kind: "gift" }
                 : null
               }
               accentHex={accent.hex}
             />
+          )}
+
+          {/* ══ LISTA ČEKANJA ═════════════════════════════════════════════ */}
+          {step === "waitDays" && (
+            <WaitDays
+              accentHex={accent.hex}
+              dayOptions={waitDayOptions}
+              days={waitDays}
+              onToggleDay={toggleWaitDay}
+            />
+          )}
+
+          {step === "waitTime" && (
+            <WaitTime
+              accentHex={accent.hex}
+              accentOnHex={accent.onHex}
+              window={waitWindow}
+              onWindowChange={setWaitWindow}
+              freeNow={waitFreeNow}
+              onPickFree={pickFreeFromWaitlist}
+            />
+          )}
+
+          {step === "waitlisted" && (
+            <div className="flex flex-col items-center text-center gap-4 pt-4 pb-6 sm:pt-8">
+              <span className="w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center" style={{ backgroundColor: `${accent.hex}1A` }}>
+                <CalendarClock size={32} style={{ color: accent.hex }} />
+              </span>
+              <h3 className="text-2xl sm:text-3xl md:text-4xl font-bold font-playfair">Na listi čekanja si</h3>
+              <p className="max-w-md text-sm sm:text-base font-poppins text-foreground/70 leading-relaxed">
+                Kad se oslobodi termin <span className="font-semibold text-foreground">{daysLabel(waitDays)}</span>{" "}
+                ({windowLabel(waitWindow.from, waitWindow.to)}), zovemo te na{" "}
+                <span className="font-semibold text-foreground whitespace-nowrap">{form.phone.trim()}</span>.
+              </p>
+              <p className="max-w-md text-xs sm:text-sm font-poppins text-foreground/50 leading-relaxed">
+                Prijava ne zakazuje termin - termin je tvoj kad ga potvrdiš sa nama. Ako u međuvremenu sam/a
+                zakažeš termin preko sajta, ne moraš ništa da javljaš.
+              </p>
+            </div>
           )}
 
           {/* ══ PREPARATION ═══════════════════════════════════════════════ */}
@@ -2864,7 +3556,7 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
           </div>
 
           {/* ── Sticky footer: primary CTA always visible while scrolling ───────── */}
-          {(step === 2 || step === 3 || step === 5 || step === "success" || step === "preparation") && (
+          {(step === 2 || step === 3 || step === 5 || step === "success" || step === "preparation" || (WAIT_STEPS as readonly Step[]).includes(step) || step === "waitlisted") && (
             <div className="shrink-0 sm:border-t sm:border-foreground/10 bg-[var(--bm-bg)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-5 sm:pb-5 shadow-[0_-12px_24px_-12px_rgba(0,0,0,0.6)]">
               <div className={COL_W}>
               {step === 2 && (
@@ -2950,6 +3642,68 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
                     ZATVORI
                   </button>
                 </div>
+              )}
+
+              {step === "waitDays" && (
+                <div className="flex flex-col gap-2">
+                  {waitDays.length === 0 && (
+                    <p className="text-center text-xs sm:text-sm text-foreground/45 font-poppins">Izaberi bar jedan dan za nastavak.</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setStep("waitTime")}
+                    disabled={waitDays.length === 0}
+                    className="w-full py-3.5 sm:py-4.5 rounded-full text-sm sm:text-base font-semibold tracking-widest font-poppins bm-metal active:scale-95 transition-transform cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{ backgroundColor: accent.hex }}
+                  >
+                    NASTAVI
+                  </button>
+                </div>
+              )}
+
+              {step === "waitTime" && (
+                waitFreeNow.length > 0 ? (
+                  <p className="text-center text-xs sm:text-sm font-poppins text-foreground/55 py-1">
+                    Izaberi jedan od slobodnih termina iznad - ili promeni vreme.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setWaitError(null); setStep("waitForm"); }}
+                    className="w-full py-3.5 sm:py-4.5 rounded-full text-sm sm:text-base font-semibold tracking-widest font-poppins bm-metal active:scale-95 transition-transform cursor-pointer"
+                    style={{ backgroundColor: accent.hex }}
+                  >
+                    NASTAVI
+                  </button>
+                )
+              )}
+
+              {step === "waitForm" && (
+                <button
+                  type="button"
+                  onClick={() => void handleWaitlistSubmit()}
+                  disabled={waitSubmitting}
+                  className="w-full py-3.5 sm:py-4.5 rounded-full text-sm sm:text-base font-semibold tracking-widest font-poppins bm-metal transition-opacity hover:opacity-90 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                  style={{ backgroundColor: accent.hex }}
+                >
+                  {waitSubmitting ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 size={16} className="animate-spin sm:w-5 sm:h-5" />
+                      Prijavljivanje...
+                    </span>
+                  ) : "PRIJAVI ME NA LISTU ČEKANJA"}
+                </button>
+              )}
+
+              {step === "waitlisted" && (
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="w-full py-3.5 sm:py-4.5 rounded-full text-sm sm:text-base font-semibold tracking-widest font-poppins bm-metal cursor-pointer transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: accent.hex }}
+                >
+                  ZATVORI
+                </button>
               )}
 
               {step === "preparation" && (

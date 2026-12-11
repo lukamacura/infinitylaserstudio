@@ -7,6 +7,7 @@ import { OpenBookingContext } from "@/components/OpenBooking";
 import type { LocationId } from "@/lib/locations";
 import { trackLanding, type FunnelSource } from "@/lib/funnel";
 import { urlLinkPromo } from "@/lib/linkPromo";
+import { readGiftCode, urlGiftCode } from "@/lib/giftPromo";
 import { LOCAL_OFFER_GENDER, LOCAL_OFFER_STUDIO, isLocalOfferCode } from "@/lib/pricing";
 
 // Heavy (Supabase + framer-motion) and never visible on first paint — load it on demand.
@@ -67,6 +68,8 @@ export default function HomeClient({ children }: { children: ReactNode }) {
   const [preselectedBundle, setPreselectedBundle] = useState<number | undefined>(undefined);
   const [preselectedGender, setPreselectedGender] = useState<Gender | undefined>(undefined);
   const [preselectedStudio, setPreselectedStudio] = useState<LocationId | undefined>(undefined);
+  /** A gift box's code from ?poklon= (the voucher page's "Zakaži termin"). */
+  const [giftCode, setGiftCode] = useState<string | undefined>(undefined);
   /** Which button (or link) opened the modal - for /fnl. */
   const [bookingSource, setBookingSource] = useState<FunnelSource>("hero");
   const open = useCallback((source: FunnelSource) => {
@@ -85,6 +88,7 @@ export default function HomeClient({ children }: { children: ReactNode }) {
   //   ?book=1                    opens with nothing preselected
   //   ?promo=popust20            −20% on everything (see lib/linkPromo.ts)
   //   ?promo=nausnice            free earrings, can swap to −20%; Novi Sad + Žene only, skips both steps
+  //   ?poklon=<code>             a gift box pays the visit (lib/giftPromo.ts); its gender skips that step
   // An unknown value is ignored, the rest of the link still applies.
   // Runs once on mount (after hydration) to read the URL — an external system.
   useEffect(() => {
@@ -99,9 +103,21 @@ export default function HomeClient({ children }: { children: ReactNode }) {
     const keywords = regija ? REGION_SLUGS[pol ?? "zene"][regija] : undefined;
     const gender: Gender | undefined = pol ?? (keywords ? "zene" : local ? LOCAL_OFFER_GENDER : undefined);
 
-    const opensForm = !!(keywords || gender || studio || params.get("book") === "1" || linkPromo);
+    // The box's code is its key: remembered for the tab, then out of the
+    // address before any tracking script reads it.
+    const gift = urlGiftCode();
+    if (gift) {
+      readGiftCode(); // remembers it for the tab
+      params.delete("poklon");
+      const qs = params.toString();
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+    }
+
+    const opensForm = !!(keywords || gender || studio || params.get("book") === "1" || linkPromo || gift);
     trackLanding(opensForm ? "link" : "root");
     if (!opensForm) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (gift) setGiftCode(gift);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreselectedNames(keywords ?? []);
     setPreselectedBundle(undefined);
@@ -160,6 +176,7 @@ export default function HomeClient({ children }: { children: ReactNode }) {
         preselectedBundle={preselectedBundle}
         preselectedGender={preselectedGender}
         preselectedStudio={preselectedStudio}
+        preselectedGiftCode={giftCode}
         source={bookingSource}
       />}
 

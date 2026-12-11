@@ -36,7 +36,7 @@ export interface ReservationSheet {
 /** The sheet's discount line for each pricing rule. "fifty" is the retired first-visit −50%. */
 const DISCOUNT: Record<DiscountKind, BookingDiscount> = {
   none: "none", fifty: "none", fifty_promo: "promo", promo: "promo", student: "student",
-  link: "link", gift: "gift", bundle: "bundle", bundle_redeem: "bundle_redeem",
+  link: "link", gift: "gift", bundle: "bundle", bundle_redeem: "bundle_redeem", poklon: "poklon",
 };
 
 type Service = { id: string; name: string; price: number };

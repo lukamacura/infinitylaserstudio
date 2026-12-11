@@ -1,4 +1,5 @@
 import type { LocationId } from "./locations";
+import { isAdminPath } from "./adminRoutes";
 
 /**
  * Booking-form funnel - every stage a visitor can reach, in order. Shared by
@@ -89,6 +90,8 @@ const sent = new Set<FunnelStage>();
 /** Fire-and-forget. Tracking must never be able to break the booking flow. */
 export function trackFunnel(stage: FunnelStage, location: LocationId | null = null, source?: FunnelSource | FunnelEntry) {
   try {
+    // The staff writing a caller in from /cekanje are not visitors.
+    if (typeof window !== "undefined" && isAdminPath(window.location.pathname)) return;
     if (sent.has(stage)) return;
     sent.add(stage);
     const id = sessionId();

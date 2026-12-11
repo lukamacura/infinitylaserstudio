@@ -5,7 +5,7 @@ import { OG_BASE, SITE_URL } from "@/lib/seo";
 import { LOCATIONS, fullAddress } from "@/lib/locations";
 
 const PAGE_URL = `${SITE_URL}/uslovi-koriscenja`;
-const LAST_UPDATED = "8. novembar 2026.";
+const LAST_UPDATED = "11. decembar 2026.";
 const EMAIL = "ana.infinitystudio@gmail.com";
 
 /** Registered business details (APR), required on the site by law. */
@@ -44,7 +44,8 @@ const termsSections: Section[] = [
       <>
         <p>
           Ova stranica ima dva dela. Uslovi korišćenja uređuju korišćenje sajta
-          infinitylaserstudio.com i zakazivanje termina u studijima Infinity Laser Studio (
+          infinitylaserstudio.com, mobilne aplikacije Infinity i zakazivanje termina u studijima
+          Infinity Laser Studio (
           {LOCATIONS.map(fullAddress).join(" i ")}). Politika privatnosti objašnjava kako
           postupamo sa Vašim podacima.
         </p>
@@ -58,8 +59,8 @@ const termsSections: Section[] = [
           ))}
         </dl>
         <p>
-          Korišćenjem sajta i zakazivanjem termina potvrđujete da ste uslove pročitali i da ih
-          prihvatate.
+          Korišćenjem sajta ili aplikacije i zakazivanjem termina potvrđujete da ste uslove
+          pročitali i da ih prihvatate.
         </p>
         <p>
           Uslove možemo povremeno izmeniti. Važeća verzija je uvek objavljena na ovoj stranici, sa
@@ -99,6 +100,12 @@ const termsSections: Section[] = [
           šaljemo i na email. Ako ne stigne, proverite neželjenu poštu ili nas kontaktirajte.
         </p>
         <p>
+          Ako Vam nijedan slobodan termin ne odgovara, možete se prijaviti na listu čekanja: izaberete
+          dane i vreme kada Vam odgovara i ostavite podatke za kontakt. Kada se u tom vremenu oslobodi
+          termin, javljamo Vam se telefonom. Prednost imaju klijenti koji su već bili na tretmanu.
+          Prijava na listu ne zakazuje termin: termin je zakazan tek kada ga potvrdite.
+        </p>
+        <p>
           U izuzetnim slučajevima (kvar uređaja, bolest osoblja, viša sila) možemo pomeriti ili
           otkazati termin. O tome ćemo Vas obavestiti što pre i ponuditi novi termin.
         </p>
@@ -119,8 +126,45 @@ const termsSections: Section[] = [
           naplaćuje se 50% cene tretmana pri sledećem dolasku.
         </p>
         <p>
+          Ovo važi i za termin zakazan manje od 24 sata unapred: rok za besplatno otkazivanje je tada
+          već prošao. Na to Vas upozoravamo u formi za zakazivanje i u email potvrdi.
+        </p>
+        <p>
           Bolest, povreda ili hitan slučaj se ne naplaćuju. Dovoljno je da nas obavestite i
           naći ćemo novi termin.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Mobilna aplikacija",
+    body: (
+      <>
+        <p>
+          Aplikacija Infinity je besplatna. Prijavljujete se email adresom, na koju Vam šaljemo
+          jednokratni kod, a pri registraciji upisujete ime, telefon, studio i, po želji,
+          zdravstvenu napomenu. Dužni ste da unesete tačne podatke.
+        </p>
+        <p>
+          Termin zakazan u aplikaciji važi isto kao termin zakazan na sajtu, uz ista pravila
+          otkazivanja i pomeranja. Podsetnici i obaveštenja u aplikaciji su pomoć, a za termin
+          važi potvrda koju dobijete posle zakazivanja.
+        </p>
+        <p>
+          Preporuka: svaki nalog ima svoj kod. Nova klijentkinja ili klijent koji zakaže prvi
+          tretman sa tim kodom dobija 10% popusta na taj tretman. Kada ta osoba dođe na
+          tretman, vlasnik koda dobija 10% popusta na svoj sledeći tretman, koji se sam uračuna
+          kada zakaže u aplikaciji. Kod važi samo za osobu koja još nije bila u našem studiju.
+        </p>
+        <p>
+          Popusti iz aplikacije važe za pojedinačan tretman, ne za paket, i zaokružuju se na
+          100 dinara. Ne sabiraju se sa drugim popustima (jedan kod po terminu) i ne mogu se
+          zameniti za novac. Ako otkažete termin na koji ste primenili popust, popust Vam se
+          vraća.
+        </p>
+        <p>
+          Nalog možete obrisati u aplikaciji (Profil, Obriši nalog). Time se brišu i
+          neiskorišćeni popusti iz aplikacije.
         </p>
       </>
     ),
@@ -271,6 +315,47 @@ const privacySections: Section[] = [
     ),
   },
   {
+    title: "Mobilna aplikacija",
+    body: (
+      <>
+        <p>Kada koristite aplikaciju Infinity, čuvamo:</p>
+        <ul className={list}>
+          <li>
+            podatke naloga: email adresu (za prijavu kodom), ime i prezime, broj telefona,
+            studio, da li dolazite na tretmane za žene ili za muškarce i zdravstvenu napomenu,
+            ako je upišete,
+          </li>
+          <li>
+            vezu naloga sa Vašim kartonom u studiju, da biste u aplikaciji videli svoje termine i
+            istoriju tretmana,
+          </li>
+          <li>
+            oznaku telefona za obaveštenja (push token), samo ako obaveštenja dozvolite: šaljemo
+            podsetnik dan pre termina, poruku kada se bliži vreme za sledeći tretman, obaveštenja
+            o popustu za preporuku i poruke studija,
+          </li>
+          <li>
+            Vaš kod za preporuku i popuste iz aplikacije. Kada neko zakaže sa Vašim kodom,
+            javljamo Vam to bez imena te osobe,
+          </li>
+          <li>reakcije na objave studija u delu Zajednica.</li>
+        </ul>
+        <p>
+          Aplikacija ne koristi kolačiće, analitiku ni oglasne alate i ne prati Vas u drugim
+          aplikacijama i na sajtovima. Stranice sajta koje otvorite iz aplikacije (na primer
+          otkazivanje termina ili ova stranica) koriste alate sajta iz sledeće tačke.
+        </p>
+        <p>
+          Obaveštenja isključujete u aplikaciji (Profil, Obaveštenja) ili u podešavanjima
+          telefona. Nalog brišete u aplikaciji (Profil, Obriši nalog): tada brišemo nalog, oznake
+          telefona, istoriju poslatih obaveštenja, reakcije, kod za preporuku i popuste. Karton i
+          termini ostaju kao evidencija studija, a njihovo brisanje možete tražiti na email iz
+          tačke Ko obrađuje podatke.
+        </p>
+      </>
+    ),
+  },
+  {
     title: "Kolačići, analitika i oglašavanje",
     body: (
       <>
@@ -304,9 +389,10 @@ const privacySections: Section[] = [
     body: (
       <p>
         Podatke o terminima vide samo zaposleni kojima su potrebni za rad. Tehnički ih za nas
-        obrađuju Supabase (baza podataka), Vercel (hosting sajta) i Resend (slanje email
-        potvrda), kao i Meta, Microsoft i Wistia kroz alate iz prethodne tačke. Neki od njih
-        čuvaju podatke na serverima van Srbije.
+        obrađuju Supabase (baza podataka, prijava u aplikaciju i kodovi za prijavu), Vercel
+        (hosting sajta), Resend (slanje email potvrda) i Expo (slanje obaveštenja na telefon,
+        preko Apple i Google servisa za obaveštenja), kao i Meta, Microsoft i Wistia kroz alate
+        sajta. Neki od njih čuvaju podatke na serverima van Srbije.
       </p>
     ),
   },

@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
-import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Caveat } from "next/font/google";
-import { Lock, Snowflake } from "lucide-react";
+import { Snowflake } from "lucide-react";
 import "./paketici.css";
 import Snow from "./Snow";
 import Garland from "./Garland";
 import Ornaments from "./Ornaments";
 import VslFrame from "./VslFrame";
 import LandingCta from "./LandingCta";
-import { unlockPaketici } from "./actions";
+import PasswordGate from "./PasswordGate";
+import Lights from "./Lights";
 import { loadGiftCatalog, loadGiftStock } from "@/lib/server/paketici";
 import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import { GIFT_LIMIT } from "@/lib/paketici";
@@ -118,71 +118,5 @@ export default async function PaketiciPage({ searchParams }: { searchParams: Pro
         </div>
       </section>
     </main>
-  );
-}
-
-/** The password form - a plain server form, works before any JS loads. */
-function PasswordGate({ wrong }: { wrong: boolean }) {
-  return (
-    <main className="pk relative">
-      <Snow />
-      <section className="pk-screen relative flex flex-col items-center justify-center overflow-hidden px-5">
-        <Lights />
-        <Garland />
-        <form action={unlockPaketici} className="relative flex w-full max-w-xs flex-col items-center text-center">
-          <span className="glow-halo relative flex h-14 w-14 items-center justify-center rounded-full metal" style={{ "--glow": "var(--accent)" } as CSSProperties}>
-            <Lock size={22} />
-          </span>
-          <h1 className="mt-4 font-playfair text-[1.75rem] leading-tight text-foreground">Infinity paketić</h1>
-          <p className="mt-1 font-poppins text-[14px] text-foreground/60">Stranica je u pripremi. Unesi šifru.</p>
-          <label htmlFor="pk-lozinka" className="sr-only">Šifra</label>
-          <input
-            id="pk-lozinka"
-            name="lozinka"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            required
-            className={`pk-input mt-5 h-12 w-full rounded-xl border bg-foreground/[0.04] px-4 text-center font-poppins text-[16px] text-foreground outline-none focus:border-accent ${
-              wrong ? "border-red-400/70" : "border-foreground/15"
-            }`}
-          />
-          {wrong && <p className="mt-2 font-poppins text-[13px] text-red-300">Pogrešna šifra.</p>}
-          <button
-            type="submit"
-            className="glow-halo metal relative mt-4 h-12 w-full rounded-full font-poppins text-[15px] font-semibold tracking-widest cursor-pointer"
-            style={{ "--glow": "var(--accent)" } as CSSProperties}
-          >
-            UĐI
-          </button>
-        </form>
-      </section>
-    </main>
-  );
-}
-
-/** Soft blurred lights, like a string of fairy lights out of focus. */
-function Lights() {
-  const lights = [
-    { top: "6%", left: "4%", size: 70, color: "var(--accent)", t: "5s", d: "0s" },
-    { top: "16%", left: "84%", size: 90, color: "var(--pk-rose)", t: "6s", d: "1.2s" },
-    { top: "58%", left: "6%", size: 60, color: "var(--pk-rose)", t: "4.6s", d: "0.6s" },
-    { top: "72%", left: "86%", size: 80, color: "var(--accent)", t: "5.6s", d: "2s" },
-    { top: "38%", left: "46%", size: 160, color: "var(--accent)", t: "7s", d: "0.3s" },
-  ];
-  return (
-    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-      {lights.map((l, i) => (
-        <span
-          key={i}
-          className="pk-bokeh"
-          style={{
-            top: l.top, left: l.left, width: l.size, height: l.size,
-            background: `color-mix(in srgb, ${l.color} 45%, transparent)`,
-            ["--t" as string]: l.t, ["--delay" as string]: l.d,
-          }}
-        />
-      ))}
-    </div>
   );
 }

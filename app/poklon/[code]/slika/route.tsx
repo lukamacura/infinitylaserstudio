@@ -1,4 +1,5 @@
 import { loadGiftVoucher } from "@/lib/server/paketici";
+import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import { renderGiftCard } from "@/lib/server/giftCard";
 import { giftContents, normalizeGiftCode, voucherImageName } from "@/lib/paketici";
 
@@ -12,6 +13,10 @@ export const runtime = "nodejs"; // the fonts are read from disk
 export async function GET(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const code = normalizeGiftCode((await params).code);
   if (!code) return new Response("Not found", { status: 404 });
+  // While paketići are being tested: to the voucher page, which asks for the password.
+  if (!(await hasPaketiciAccess())) {
+    return new Response(null, { status: 307, headers: { Location: `/poklon/${code}`, "Cache-Control": "no-store" } });
+  }
 
   const v = await loadGiftVoucher(code);
   if (v === "error") return new Response("Try again", { status: 503, headers: { "Retry-After": "30" } });

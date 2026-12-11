@@ -21,7 +21,10 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { parseBundlePromo } from "@/lib/bundles";
-import { isGiftPromoCode, isIlsPromoCode, isLinkPromoCode, isStudentPromoCode, linkSinglePrice } from "@/lib/pricing";
+import { parseGiftPromo } from "@/lib/giftPromo";
+import {
+  isGiftPromoCode, isIlsPromoCode, isLinkPromoCode, isStudentPromoCode, isTenPercentCode, linkSinglePrice, referralPrice,
+} from "@/lib/pricing";
 import { DEFAULT_LOCATION, getLocation, isLocationId } from "@/lib/locations";
 import {
   bookingEmailHtml, bookingEmailSubject, bookingEmailText, formatEmailDate,
@@ -47,6 +50,7 @@ const DISCOUNT_LABEL: Record<BookingDiscount, string | null> = {
   promo: "Promo −10%",
   bundle: "Paket - plaća se ceo na prvom tretmanu",
   bundle_redeem: "Tretman iz paketa - već plaćen",
+  poklon: "🎁 Paketić - plaća poklon",
 };
 
 /**
@@ -76,6 +80,9 @@ async function notifyAdmins(row: ReservationRow, d: BookingEmailData): Promise<v
     discount:       d.discount,
     discount_label: DISCOUNT_LABEL[d.discount] ?? "",
     promo_code:     row.promo_code ?? "",
+    from_waitlist:  d.fromWaitlist === true,
+    // A waitlist move: the term it cancelled ("Ponedeljak, 8. decembar 2026. u 12:00"), else "".
+    replaced_term:  d.replaced ? `${formatEmailDate(d.replaced.date)} u ${d.replaced.startTime}` : "",
   });
 
   // A blip at n8n (restart, 502, dropped connection) must not lose a booking,
@@ -123,6 +130,10 @@ export function readServices(raw: unknown): { name: string; price: number }[] {
 function priceFor(promoCode: string | null, listPrice: number, services: { price: number }[]): {
   discount: BookingDiscount; finalPrice: number; bundleSessions: number | null;
 } {
+  const gift = parseGiftPromo(promoCode);
+  if (gift) {
+    return { discount: "poklon", finalPrice: Math.max(0, listPrice - gift.covered), bundleSessions: null };
+  }
   const bundle = parseBundlePromo(promoCode);
   if (bundle) {
     return bundle.redeem
@@ -139,8 +150,9 @@ function priceFor(promoCode: string | null, listPrice: number, services: { price
     // The treatment list already has the earrings at 0 and no combo with them.
     return { discount: "gift", finalPrice: services.reduce((sum, s) => sum + s.price, 0), bundleSessions: null };
   }
-  if (isIlsPromoCode(promoCode)) {
-    return { discount: "promo", finalPrice: Math.round(listPrice * 0.9), bundleSessions: null };
+  if (isTenPercentCode(promoCode)) {
+    const finalPrice = isIlsPromoCode(promoCode) ? Math.round(listPrice * 0.9) : referralPrice(listPrice);
+    return { discount: "promo", finalPrice, bundleSessions: null };
   }
   return { discount: "none", finalPrice: listPrice, bundleSessions: null };
 }
@@ -160,6 +172,10 @@ export type ConfirmInput = {
   withConsultation: boolean;
   /** false: only the admin group hears of it - the client gets no email. */
   emailClient?: boolean;
+  /** Booked by the waitlist (sql/waitlist.sql) - the email says the term freed up. */
+  fromWaitlist?: boolean;
+  /** The term a waitlist move cancelled for this one ("YYYY-MM-DD", "HH:MM"). */
+  replaced?: { date: string; startTime: string } | null;
 };
 
 /**
@@ -209,6 +225,12 @@ export async function confirmBooking(input: ConfirmInput): Promise<ConfirmResult
       return { ok: false, error: "not_found" };
     }
 
+    // Less than 24 h to go: free cancellation is already past. Asked of the
+    // same function the cancel page asks (read only - p_confirm false), so the
+    // email and the page always say the same. Unknown: the general rule is said.
+    const { data: cancelInfo } = await admin.rpc("client_cancel_reservation", { p_id: row.id, p_confirm: false });
+    const shortNotice = (cancelInfo as { late?: unknown } | null)?.late === true;
+
     // ── The email ────────────────────────────────────────────────────────────
     const services = input.services;
     const listPrice = isPrice(input.totalPrice)
@@ -228,6 +250,9 @@ export async function confirmBooking(input: ConfirmInput): Promise<ConfirmResult
       ...priceFor(row.promo_code, listPrice, services),
       bookingRef:      row.id.slice(-8).toUpperCase(),
       cancelUrl:       cancelUrl(row.id),
+      fromWaitlist:    input.fromWaitlist === true,
+      replaced:        input.replaced ?? null,
+      shortNotice,
     };
 
     // Booked in the studio for a client without an email (or asked not to

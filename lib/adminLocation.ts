@@ -7,7 +7,7 @@ const STORAGE_KEY = "ils_admin_location";
 
 /**
  * The studio the admin is currently looking at. Shared by /admin, /finances and
- * /stats through localStorage, so switching once carries across all three.
+ * /cekanje through localStorage, so switching once carries across all three.
  */
 export function useAdminLocation() {
   const [location, setLocationState] = useState<LocationId>(DEFAULT_LOCATION);

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Calendar, NotebookPen, PhoneCall, Wallet, BarChart3, Filter, BellRing, MessagesSquare, LogOut } from "lucide-react";
+import { Calendar, NotebookPen, PhoneCall, Wallet, Hourglass, Filter, BellRing, MessagesSquare, LogOut } from "lucide-react";
 import AdminLocationSwitch from "@/components/AdminLocationSwitch";
 import type { LocationId } from "@/lib/locations";
 import { fetchUpitiOpenCount } from "@/lib/upiti";
@@ -12,7 +12,7 @@ const PAGES = [
   { key: "kartoni",  href: "/kartoni",  label: "Kartoni",    Icon: NotebookPen },
   { key: "upiti",    href: "/upiti",    label: "Upiti",      Icon: PhoneCall },
   { key: "finances", href: "/finances", label: "Finansije",  Icon: Wallet    },
-  { key: "stats",    href: "/stats",    label: "Statistike", Icon: BarChart3 },
+  { key: "cekanje",  href: "/cekanje",  label: "Čekanje",    Icon: Hourglass },
   { key: "fnl",      href: "/fnl",      label: "Funnel",     Icon: Filter    },
   { key: "obavestenja", href: "/obavestenja", label: "Poruke", Icon: BellRing },
   { key: "zajednica", href: "/zajednica", label: "Zajednica", Icon: MessagesSquare },
