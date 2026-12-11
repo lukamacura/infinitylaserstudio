@@ -1,15 +1,18 @@
 /**
  * Tells the studio's Telegram group that someone joined the waitlist
- * (sql/waitlist_manual.sql), through n8n - like a booking (bookingConfirm.ts)
- * and a gift box (api/paketici). The site writes the whole message; the n8n
- * workflow only posts `text` to Telegram (parse mode HTML). Server-only.
+ * (sql/waitlist_manual.sql) - through the SAME n8n workflow as bookings
+ * (N8N_WEBHOOK_URL, bookingConfirm.ts), so n8n needs no change. The payload
+ * has the booking's fields, filled so the booking message reads as a waitlist
+ * sign-up ("LISTA ČEKANJA - nije zakazan termin"), plus `type: "waitlist"`
+ * and the whole message as `text`, for n8n to tell them apart if it ever
+ * wants to. Server-only.
  *
  * Each sign-up is posted once: the row is claimed (notify_claimed_at) before
  * the post, and only a fresh one (written in the last 15 minutes) can be
  * claimed - so calling the route again, or for an old row, sends nothing.
  *
  * Server-only env vars:
- *   N8N_WAITLIST_WEBHOOK_URL   - n8n webhook that posts the message to the Telegram group
+ *   N8N_WEBHOOK_URL            - the bookings' n8n webhook (posts to the Telegram group)
  *   N8N_WEBHOOK_SECRET (optional) - sent as X-Booking-Secret, as with bookings
  *   SUPABASE_SERVICE_ROLE_KEY  - to read the sign-up (the waitlist is admin-only)
  */
@@ -98,6 +101,46 @@ function messageText(r: Joined, place: { at: number; of: number } | null, booked
   return lines.join("\n");
 }
 
+/**
+ * The booking webhook's fields (bookingConfirm.ts notifyAdmins), filled for a
+ * sign-up: every field a booking message shows says "lista čekanja", so it is
+ * never taken for a booked term.
+ */
+function bookingShaped(r: Joined, place: { at: number; of: number } | null, booked: UpcomingTerm | null) {
+  const studio = isLocationId(r.location) ? getLocation(r.location).name : r.location;
+  const when = windowLabel(r.from_min, r.to_min);
+  const list = services(r.services);
+  const who = r.returning_client ? "⭐ već bio/la na tretmanu" : "🆕 prvi put";
+  const note = [
+    r.customer_note?.trim() || null,
+    booked ? `⚠️ Već ima zakazan termin: ${shortDay(booked.date)} u ${booked.start_time.slice(0, 5)}` : null,
+    place ? `${place.at}. na listi čekanja (čeka ${place.of})` : null,
+    `${SITE_URL}/cekanje`,
+  ].filter(Boolean).join(" · ");
+  return {
+    type: "waitlist",
+    booking_ref:    "CEKANJE",
+    location:       r.location,
+    location_name:  studio,
+    customer_name:  `⏳ LISTA ČEKANJA · ${r.customer_name} (${who})`,
+    customer_phone: r.customer_phone,
+    customer_email: r.customer_email,
+    customer_note:  note,
+    date:           [...r.dates].sort()[0] ?? "",
+    date_label:     `⏳ LISTA ČEKANJA (nije zakazan termin) · može: ${daysLabel(r.dates)}`,
+    start_time:     when.charAt(0).toUpperCase() + when.slice(1),
+    end_time:       "",
+    duration:       0,
+    services:       list,
+    list_price:     r.list_price ?? 0,
+    final_price:    r.list_price ?? 0,
+    discount:       "none",
+    discount_label: "⏳ Lista čekanja - pozovite klijenta kad se oslobodi termin",
+    promo_code:     r.promo_code ?? "",
+    text:           messageText(r, place, booked),
+  };
+}
+
 /** Posts to n8n; a blip is retried, a timeout is not (it may have posted already). */
 async function post(hook: string, payload: string): Promise<string | null> {
   let last = "n8n nije odgovorio";
@@ -123,11 +166,11 @@ async function post(hook: string, payload: string): Promise<string | null> {
 }
 
 export async function notifyWaitlistJoin(id: string): Promise<WaitlistNotifyResult> {
-  const hook = process.env.N8N_WAITLIST_WEBHOOK_URL;
+  const hook = process.env.N8N_WEBHOOK_URL;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!hook || !url || !serviceKey) {
-    console.error("[waitlist-notify] N8N_WAITLIST_WEBHOOK_URL / SUPABASE_SERVICE_ROLE_KEY not set - Telegram NOT notified");
+    console.error("[waitlist-notify] N8N_WEBHOOK_URL / SUPABASE_SERVICE_ROLE_KEY not set - Telegram NOT notified");
     return { ok: false, error: "config" };
   }
   const db = createClient<Database>(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -190,18 +233,7 @@ export async function notifyWaitlistJoin(id: string): Promise<WaitlistNotifyResu
     console.error("[waitlist-notify] extras failed:", err);
   }
 
-  const failed = await post(hook, JSON.stringify({
-    text: messageText(r, place, booked),
-    id: r.id,
-    location: r.location,
-    customer_name: r.customer_name,
-    customer_phone: r.customer_phone,
-    customer_email: r.customer_email,
-    returning_client: r.returning_client,
-    dates: r.dates,
-    days_label: daysLabel(r.dates),
-    window_label: windowLabel(r.from_min, r.to_min),
-  }));
+  const failed = await post(hook, JSON.stringify(bookingShaped(r, place, booked)));
 
   await db.from("waitlist")
     .update(failed ? { notify_error: failed } : { notified_at: new Date().toISOString(), notify_error: null })
