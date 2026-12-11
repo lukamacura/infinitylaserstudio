@@ -24,7 +24,7 @@
 --
 -- Zavisi od: sql/kartoni.sql (clients, kartoni, karton_rows, karton_entries,
 -- karton_norm_*, karton_same_person), sql/secure_booking_phase1.sql (is_admin),
--- pg_cron i pg_net (već uključeni za sql/waitlist.sql).
+-- pg_cron i pg_net (već uključeni u bazi).
 -- ════════════════════════════════════════════════════════════════════════════
 
 begin;

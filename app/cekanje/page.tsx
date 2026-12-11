@@ -12,7 +12,7 @@ import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import { toDateStr } from "@/lib/availability";
 import {
-  bookedSince, byPriority, daysLabel, fetchUpcomingTerms, fetchWaitlist, isExpired, markWaitlistBooked,
+  bookedSince, byPriority, daysLabel, fetchUpcomingTerms, fetchWaitlist, hasDaysLeft, isExpired, markWaitlistBooked,
   removeFromWaitlist, restoreToWaitlist, shortDay, windowLabel, type UpcomingTerm, type WaitEntry,
 } from "@/lib/waitlist";
 
@@ -121,23 +121,41 @@ export default function CekanjePage() {
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [authenticated, reload]);
 
-  async function act(id: string, run: (id: string) => Promise<void>, failed: string) {
+  /**
+   * Moves the row at once (the list never waits on the network), saves it,
+   * then reads the list again. A failed save puts the row back.
+   */
+  async function act(id: string, run: (id: string) => Promise<void>, next: Partial<WaitEntry>, failed: string) {
     setConfirmId(null);
     setBusyId(id);
     setActionError(null);
+    const before = rows;
+    setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...next } : r)));
     try {
       await run(id);
-      await reload();
+      void reload();
     } catch {
+      setRows(before);
       setActionError(failed);
     } finally {
       setBusyId(null);
     }
   }
 
+  const book = (id: string) => void act(
+    id, markWaitlistBooked, { status: "booked", booked_at: new Date().toISOString(), skip_reason: null },
+    "Nije sačuvano. Proverite internet i pokušajte ponovo.",
+  );
+  const restore = (id: string) => void act(
+    id, restoreToWaitlist, { status: "waiting", booked_at: null, skip_reason: null },
+    "Nije vraćeno. Proverite internet i pokušajte ponovo.",
+  );
   function remove(id: string) {
     if (confirmId !== id) { setConfirmId(id); return; }
-    void act(id, removeFromWaitlist, "Nije uklonjeno. Proverite internet i pokušajte ponovo.");
+    void act(
+      id, removeFromWaitlist, { status: "removed", skip_reason: "Uklonjeno iz admin panela." },
+      "Nije uklonjeno. Proverite internet i pokušajte ponovo.",
+    );
   }
 
   if (!authenticated) {
@@ -300,7 +318,7 @@ export default function CekanjePage() {
                               <div className="ml-auto flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => void act(r.id, markWaitlistBooked, "Nije sačuvano. Proverite internet i pokušajte ponovo.")}
+                                  onClick={() => book(r.id)}
                                   disabled={busy}
                                   className={`${ACTION} bg-accent/15 text-accent hover:bg-accent/25`}
                                 >
@@ -342,15 +360,13 @@ export default function CekanjePage() {
                         </div>
                         <p className="flex items-center gap-1.5 text-[13px] font-poppins text-foreground/60 mt-0.5">
                           <CalendarCheck size={14} className="shrink-0 text-accent" />
-                          {r.booked_date && r.booked_time
-                            ? term(r.booked_date, r.booked_time)
-                            : `${daysLabel(r.dates)} · ${windowLabel(r.from_min, r.to_min)}`}
+                          {daysLabel(r.dates)} · {windowLabel(r.from_min, r.to_min)}
                           {r.booked_at && <span className="text-foreground/40"> · označeno {stamp(r.booked_at)}</span>}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => void act(r.id, restoreToWaitlist, "Nije vraćeno. Proverite internet i pokušajte ponovo.")}
+                        onClick={() => restore(r.id)}
                         disabled={busyId === r.id}
                         className={`${ACTION} text-foreground/50 hover:text-foreground hover:bg-foreground/5`}
                       >
@@ -380,10 +396,10 @@ export default function CekanjePage() {
                           {r.status === "removed" ? (r.skip_reason ?? "Uklonjeno.") : "Prošli su svi izabrani dani."}
                         </p>
                       </div>
-                      {r.status === "removed" && !isExpired({ status: "waiting", dates: r.dates }, today) && (
+                      {r.status === "removed" && hasDaysLeft(r.dates, today) && (
                         <button
                           type="button"
-                          onClick={() => void act(r.id, restoreToWaitlist, "Nije vraćeno. Proverite internet i pokušajte ponovo.")}
+                          onClick={() => restore(r.id)}
                           disabled={busyId === r.id}
                           className={`${ACTION} text-foreground/50 hover:text-foreground hover:bg-foreground/5`}
                         >

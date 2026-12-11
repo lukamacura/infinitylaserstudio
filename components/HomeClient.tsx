@@ -118,7 +118,6 @@ export default function HomeClient({ children }: { children: ReactNode }) {
     if (!opensForm) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (gift) setGiftCode(gift);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreselectedNames(keywords ?? []);
     setPreselectedBundle(undefined);
     setPreselectedGender(gender);

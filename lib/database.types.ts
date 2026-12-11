@@ -402,7 +402,7 @@ export type Database = {
         }
         Relationships: []
       }
-      /** Lista čekanja (sql/waitlist.sql + sql/waitlist_manual.sql) - written by public_waitlist_join only. */
+      /** Lista čekanja (sql/waitlist_manual.sql) - written by public_waitlist_join only. */
       waitlist: {
         Row: {
           id: string
@@ -419,17 +419,11 @@ export type Database = {
           dates: string[]
           from_min: number
           to_min: number
+          /** waiting | booked | removed */
           status: string
-          /** The client said they were already at a treatment (sql/waitlist_manual.sql). */
+          /** The client said they were already at a treatment - called first. */
           returning_client: boolean
-          replace_reservation_id: string | null
-          reservation_id: string | null
           booked_at: string | null
-          booked_date: string | null
-          booked_time: string | null
-          booked_returning: boolean | null
-          replaced_date: string | null
-          replaced_time: string | null
           skip_reason: string | null
           notify_claimed_at: string | null
           notify_attempts: number
@@ -454,6 +448,8 @@ export type Database = {
           status?: string
           booked_at?: string | null
           skip_reason?: string | null
+          notify_claimed_at?: string | null
+          notify_attempts?: number
           notified_at?: string | null
           notify_error?: string | null
         }
@@ -822,27 +818,6 @@ export type Database = {
       gift_voucher_state: { Args: { p_code: string }; Returns: Json }
       /** Months ("YYYY-MM") in the booking window whose packages are full (sql/bundle_capacity.sql). */
       public_bundle_closed_months: { Args: { p_location: string }; Returns: string[] }
-      /** ok (id, already?, replaces?) | invalid_input | too_many | has_booking - sql/waitlist.sql */
-      public_join_waitlist: {
-        Args: {
-          p_location: string
-          p_name: string
-          p_email: string
-          p_phone: string
-          p_customer_note: string | null
-          p_service_ids: string[]
-          p_promo_code: string | null
-          p_notes: string | null
-          p_services: Json
-          p_list_price: number | null
-          p_dates: string[]
-          p_from_min: number
-          p_to_min: number
-          /** They already have a term here: true moves it to the freed one, false keeps both. */
-          p_replace?: boolean | null
-        }
-        Returns: Json
-      }
       /** The manual list (sql/waitlist_manual.sql): writes a client in, books nothing. ok (id, already?) | invalid_input | too_many */
       public_waitlist_join: {
         Args: {
@@ -863,18 +838,6 @@ export type Database = {
           p_returning: boolean
         }
         Returns: Json
-      }
-      /** Service role only: the waitlist requests still owed their email (booked or expired). */
-      waitlist_claim_notifications: {
-        Args: { p_limit?: number }
-        Returns: {
-          id: string; kind: string; reservation_id: string | null; customer_email: string | null;
-          customer_name: string; location: string;
-          res_date: string | null; res_start: string | null; res_status: string | null;
-          services: Json; list_price: number | null; booked_returning: boolean;
-          replaced_date: string | null; replaced_time: string | null;
-          dates: string[]; from_min: number; to_min: number
-        }[]
       }
       /** Mobilna aplikacija (sql/mobile_app.sql) - pozivaju se iz ILS/infinity-app. */
       app_me: { Args: Record<string, never>; Returns: Json }

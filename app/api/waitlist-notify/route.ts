@@ -1,16 +1,24 @@
-import { NextResponse } from "next/server";
-import { sendWaitlistEmails } from "@/lib/server/waitlistNotify";
+import { NextRequest, NextResponse } from "next/server";
+import { notifyWaitlistJoin } from "@/lib/server/waitlistNotify";
 
 /**
- * Sends the confirmation email for every term the waitlist booked and that
- * has not had one yet (lib/server/waitlistNotify.ts). Called by the database
- * (pg_net, from waitlist_tick in sql/waitlist.sql) right after it books
- * someone. Needs no secret: it can only send emails that are owed anyway, to
- * the reservation's own address, each once.
+ * Posts a new waitlist sign-up to the studio's Telegram group (n8n) - the
+ * booking modal calls this right after public_waitlist_join says ok. The
+ * request only says *which* sign-up; the message is built from the row as
+ * saved, and each fresh sign-up is posted once (lib/server/waitlistNotify.ts),
+ * so nobody can make the studio post something else, or post it twice.
  */
 export const dynamic = "force-dynamic";
 
-export async function POST() {
-  const result = await sendWaitlistEmails();
-  return NextResponse.json(result, { status: result.ok ? 200 : 500 });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STATUS = { config: 500, lookup: 502, send: 502 } as const;
+
+export async function POST(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { id?: unknown } | null;
+  const id = typeof body?.id === "string" ? body.id.trim() : "";
+  if (!UUID_RE.test(id)) return NextResponse.json({ ok: false }, { status: 400 });
+
+  const result = await notifyWaitlistJoin(id);
+  if (!result.ok) return NextResponse.json({ ok: false }, { status: STATUS[result.error] });
+  return NextResponse.json({ ok: true });
 }

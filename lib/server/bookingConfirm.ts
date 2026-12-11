@@ -80,9 +80,6 @@ async function notifyAdmins(row: ReservationRow, d: BookingEmailData): Promise<v
     discount:       d.discount,
     discount_label: DISCOUNT_LABEL[d.discount] ?? "",
     promo_code:     row.promo_code ?? "",
-    from_waitlist:  d.fromWaitlist === true,
-    // A waitlist move: the term it cancelled ("Ponedeljak, 8. decembar 2026. u 12:00"), else "".
-    replaced_term:  d.replaced ? `${formatEmailDate(d.replaced.date)} u ${d.replaced.startTime}` : "",
   });
 
   // A blip at n8n (restart, 502, dropped connection) must not lose a booking,
@@ -172,10 +169,6 @@ export type ConfirmInput = {
   withConsultation: boolean;
   /** false: only the admin group hears of it - the client gets no email. */
   emailClient?: boolean;
-  /** Booked by the waitlist (sql/waitlist.sql) - the email says the term freed up. */
-  fromWaitlist?: boolean;
-  /** The term a waitlist move cancelled for this one ("YYYY-MM-DD", "HH:MM"). */
-  replaced?: { date: string; startTime: string } | null;
 };
 
 /**
@@ -250,8 +243,6 @@ export async function confirmBooking(input: ConfirmInput): Promise<ConfirmResult
       ...priceFor(row.promo_code, listPrice, services),
       bookingRef:      row.id.slice(-8).toUpperCase(),
       cancelUrl:       cancelUrl(row.id),
-      fromWaitlist:    input.fromWaitlist === true,
-      replaced:        input.replaced ?? null,
       shortNotice,
     };
 

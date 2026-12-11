@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { AlertCircle, BellRing, CheckCircle2, MessagesSquare, RefreshCw, Send, Trash2, Users } from "lucide-react";
 import AdminHeader from "@/components/AdminHeader";
 import AdminLogin from "@/components/AdminLogin";
+import CommunityReactions from "@/components/CommunityReactions";
 import { useAdminAuth } from "@/lib/adminAuth";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
@@ -258,21 +259,8 @@ export default function ZajednicaPage() {
                       <p className="text-sm sm:text-[15px] font-poppins text-foreground/90 mt-1 whitespace-pre-line leading-relaxed">
                         {p.body}
                       </p>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-3">
-                        {p.reactions.map((r) => (
-                          <span
-                            key={r.emoji}
-                            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-accent/10 border border-accent/20 text-[13px] font-poppins tabular-nums"
-                          >
-                            <span>{r.emoji}</span>
-                            <span className="text-foreground/75 font-semibold">{r.n}</span>
-                          </span>
-                        ))}
-                        <span className="text-[12px] font-poppins text-foreground/45 ml-1">
-                          {p.people > 0
-                            ? `${p.people} ${plural(p.people, "osoba je reagovala", "osobe su reagovale", "osoba je reagovalo")}`
-                            : "Još bez reakcija"}
-                        </span>
+                      <div className="mt-3">
+                        <CommunityReactions reactions={p.reactions} people={p.people} />
                       </div>
                     </li>
                   ))}

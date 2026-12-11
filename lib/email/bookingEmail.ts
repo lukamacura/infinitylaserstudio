@@ -47,26 +47,12 @@ export interface BookingEmailData {
   bookingRef: string;
   /** The client's own "Otkaži termin" link (lib/cancelLink.ts); null leaves the button out. */
   cancelUrl: string | null;
-  /** Booked by the waitlist (sql/waitlist.sql): the term they asked for freed up. */
-  fromWaitlist?: boolean;
-  /** The term a waitlist move cancelled ("YYYY-MM-DD", "HH:MM") - said in the email. */
-  replaced?: { date: string; startTime: string } | null;
   /**
    * The term starts in less than 24 h: free cancellation is already past, a
    * cancellation or a no-show costs 50% (client_cancel_reservation says so).
-   * The same for every term - from the site, the studio or the waitlist.
+   * The same for every term - from the site or the studio.
    */
   shortNotice?: boolean;
-}
-
-/** What a waitlist email says first - the term freed up, what it replaced, how to give it back. */
-function waitlistIntro(d: BookingEmailData): string {
-  const moved = d.replaced
-    ? ` Vaš prethodni termin, ${formatEmailDate(d.replaced.date)} u ${d.replaced.startTime}, je otkazan.`
-    : "";
-  return `Bili ste na listi čekanja i termin u vremenu koje Vam odgovara se upravo oslobodio. ` +
-    `Zakazali smo ga za Vas - čekamo Vas ${d.studio.cityLocative}.${moved} ` +
-    `Ako Vam ipak ne odgovara, otkažite ga što pre linkom ispod, da ga dobije sledeći sa liste.`;
 }
 
 /** The cancellation policy for this term, as the email states it (/uslovi-koriscenja). */
@@ -205,9 +191,7 @@ export function bookingSheet(
 }
 
 export function bookingEmailSubject(d: BookingEmailData): string {
-  return d.fromWaitlist
-    ? `Oslobodio se termin - zakazan je za Vas ${formatEmailDate(d.date)} u ${d.startTime}`
-    : `Termin je zakazan - ${formatEmailDate(d.date)} u ${d.startTime}`;
+  return `Termin je zakazan - ${formatEmailDate(d.date)} u ${d.startTime}`;
 }
 
 export function bookingEmailHtml(d: BookingEmailData): string {
@@ -230,10 +214,8 @@ export function bookingEmailHtml(d: BookingEmailData): string {
     head: paperHead(sheet.lastStep),
     body: `
   <tr><td style="padding:20px 28px 0;">
-    <h1 style="${FONT}margin:0;font-size:24px;line-height:30px;color:${INK};font-weight:700;">${d.fromWaitlist ? "Oslobodio se termin - Vaš je" : "Termin je zakazan"}</h1>
-    <p style="${FONT}margin:10px 0 0;font-size:15px;line-height:23px;color:${MUTED};">${d.fromWaitlist
-      ? `${firstName ? `${esc(firstName)}, b` : "B"}${esc(waitlistIntro(d).slice(1))}`
-      : `${firstName ? `${esc(firstName)}, h` : "H"}vala na poverenju. Čekamo Vas ${esc(d.studio.cityLocative)}.`}</p>
+    <h1 style="${FONT}margin:0;font-size:24px;line-height:30px;color:${INK};font-weight:700;">Termin je zakazan</h1>
+    <p style="${FONT}margin:10px 0 0;font-size:15px;line-height:23px;color:${MUTED};">${firstName ? `${esc(firstName)}, h` : "H"}vala na poverenju. Čekamo Vas ${esc(d.studio.cityLocative)}.</p>
   </td></tr>
 
   <tr><td style="padding:30px 28px 0;">
@@ -267,9 +249,8 @@ export function bookingEmailHtml(d: BookingEmailData): string {
 export function bookingEmailText(d: BookingEmailData): string {
   const note = priceNote(d);
   return [
-    d.fromWaitlist ? "OSLOBODIO SE TERMIN - ZAKAZAN JE ZA VAS" : "TERMIN JE ZAKAZAN",
+    "TERMIN JE ZAKAZAN",
     "",
-    ...(d.fromWaitlist ? [waitlistIntro(d), ""] : []),
     `Kada: ${formatEmailDate(d.date)}, ${d.startTime} – ${d.endTime} (${d.durationMinutes} min)`,
     `Gde: Infinity Laser Studio, ${fullAddress(d.studio)}`,
     `Mapa: ${mapsLink(d.studio)}`,

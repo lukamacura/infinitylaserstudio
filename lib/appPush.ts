@@ -4,16 +4,31 @@
  * baza: sql/mobile_app.sql.
  */
 import { supabase } from "@/lib/supabase";
+import type { CommunityReaction } from "@/lib/community";
 
 /** iOS seče naslov posle ~60 znakova, a tekst na zaključanom ekranu posle ~200. */
 export const PUSH_TITLE_MAX = 60;
 export const PUSH_BODY_MAX = 200;
 
+/**
+ * Poruka svima. Ista poruka je i u Zajednici aplikacije (okidač u bazi), pa
+ * nosi i njene reakcije (sql/app_broadcast_reakcije.sql). Dok taj SQL nije
+ * primenjen, post_id/reactions/people ne stižu (undefined).
+ */
+export type Broadcast = {
+  note: string;
+  sent_at: string;
+  /** null: nije u Zajednici (poslata pre povezivanja ili obrisana u /zajednica). */
+  post_id?: string | null;
+  reactions?: CommunityReaction[];
+  people?: number;
+};
+
 export type PushStats = {
   devices: number;
   accounts: number;
   linked: number;
-  broadcasts: { note: string; sent_at: string }[];
+  broadcasts: Broadcast[];
 };
 
 export async function fetchPushStats(): Promise<PushStats> {

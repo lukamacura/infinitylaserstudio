@@ -1225,7 +1225,6 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   useEffect(() => {
     if (step !== 1 || !voucherGender) return;
     handleGenderSelect(voucherGender);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, voucherGender]);
 
   // The box's regions go in the basket, pinned on top, once its list is loaded.
@@ -1242,7 +1241,6 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     const ids = session ? voucher.regionIds : bonusOnly ? voucher.bonusIds : [];
     if (bonusOnly) setVoucherBonusWanted(true);
     if (ids.length === 0) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedIds((prev) => [...new Set([...ids, ...prev])]);
     setPinnedIds((prev) => [...new Set([...ids, ...prev])]);
   }, [isOpen, voucher, gender, voucherGender, services]);
@@ -1264,7 +1262,6 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
   const giftServiceId = giftOn && gender ? services.find((s) => isGiftService(s.name))?.id : undefined;
   useEffect(() => {
     if (!giftServiceId || selectedIds.includes(giftServiceId)) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelectedIds((prev) => prev.includes(giftServiceId) ? prev : [...prev, giftServiceId]);
     setPinnedIds((prev) => prev.includes(giftServiceId) ? prev : [giftServiceId, ...prev]);
   }, [giftServiceId, selectedIds]);
@@ -2080,6 +2077,17 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
         setWaitError("Proveri unete podatke i pokušaj ponovo.");
       } else {
         setStep("waitlisted");
+        // The studio's Telegram group hears about it (n8n). Never holds up or
+        // fails the sign-up; keepalive lets it finish if the tab closes.
+        const id = (data as { id?: string }).id;
+        if (id) {
+          void fetch("/api/waitlist-notify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id }),
+            keepalive: true,
+          }).catch(() => {});
+        }
       }
     } catch (err) {
       console.error("[waitlist] join failed:", err);

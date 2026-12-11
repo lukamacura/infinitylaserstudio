@@ -65,7 +65,8 @@ export function daysLabel(dates: string[]): string {
 
 // ── The admin's list ──────────────────────────────────────────────────────────
 
-export type WaitStatus = "waiting" | "booked" | "removed" | "expired";
+/** waiting → booked (the staff booked them a term) | removed (taken off by the staff). */
+export type WaitStatus = "waiting" | "booked" | "removed";
 
 export type WaitEntry = {
   id: string;
@@ -83,45 +84,42 @@ export type WaitEntry = {
   status: WaitStatus;
   /** The client said they were already at a treatment - they come first. */
   returning_client: boolean;
-  /** The term they already had, cancelled when this one is booked ("premesti"). */
-  replace: { date: string; start_time: string; status: string } | null;
-  reservation_id: string | null;
+  /** When the staff marked them "Zakazan". */
   booked_at: string | null;
-  booked_date: string | null;
-  booked_time: string | null;
-  /** The term a move cancelled. */
-  replaced_date: string | null;
-  replaced_time: string | null;
+  /** Why they were taken off ("Uklonjeno iz admin panela."). */
   skip_reason: string | null;
-  notified_at: string | null;
-  notify_error: string | null;
   created_at: string;
 };
 
 const COLUMNS =
   "id, location, customer_name, customer_email, customer_phone, customer_note, services, list_price, promo_code, " +
-  "dates, from_min, to_min, status, returning_client, reservation_id, booked_at, booked_date, booked_time, " +
-  "replaced_date, replaced_time, skip_reason, notified_at, notify_error, created_at, " +
-  // Two links to reservations - the hint says which one.
-  "replace:reservations!waitlist_replace_reservation_id_fkey(date, start_time, status)";
+  "dates, from_min, to_min, status, returning_client, booked_at, skip_reason, created_at";
 
-/** Every day they asked for has passed - they no longer wait. */
+/** At least one of the days they chose is today or later ("YYYY-MM-DD"). */
+export function hasDaysLeft(dates: string[], today: string): boolean {
+  return dates.some((d) => d >= today);
+}
+
+/** Waiting, but every day they chose has passed - they no longer wait. */
 export function isExpired(e: Pick<WaitEntry, "status" | "dates">, today: string): boolean {
-  return e.status === "expired" || (e.status === "waiting" && e.dates.every((d) => d < today));
+  return e.status === "waiting" && !hasDaysLeft(e.dates, today);
 }
 
 /**
  * The order the staff call in: returning clients first, then first-timers,
  * each group by the time they wrote in.
  */
-export function byPriority(a: WaitEntry, b: WaitEntry): number {
+export function byPriority(
+  a: Pick<WaitEntry, "returning_client" | "created_at">,
+  b: Pick<WaitEntry, "returning_client" | "created_at">,
+): number {
   if (a.returning_client !== b.returning_client) return a.returning_client ? -1 : 1;
   return a.created_at.localeCompare(b.created_at);
 }
 
 /**
- * One studio's list: everyone still waiting, plus the last 60 days of booked,
- * removed and expired. Oldest first - sort the waiting with byPriority.
+ * One studio's list: everyone still waiting, plus the last 60 days of booked
+ * and removed. Oldest first - sort the waiting with byPriority.
  */
 export async function fetchWaitlist(location: LocationId): Promise<WaitEntry[]> {
   const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
@@ -180,13 +178,16 @@ export async function fetchUpcomingTerms(location: LocationId, today: string): P
 }
 
 /** The last 8 digits - "065 123 4567" and "+381651234567" are the same phone. */
-function phoneKey(phone: string): string {
+export function phoneKey(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   return digits.length >= 8 ? digits.slice(-8) : "";
 }
 
 /** Their next term at the studio (same email or phone), if they have one. */
-export function bookedSince(e: WaitEntry, terms: UpcomingTerm[]): UpcomingTerm | null {
+export function bookedSince(
+  e: Pick<WaitEntry, "customer_email" | "customer_phone">,
+  terms: UpcomingTerm[],
+): UpcomingTerm | null {
   const email = e.customer_email.trim().toLowerCase();
   const phone = phoneKey(e.customer_phone);
   return terms.find((t) => (email !== "" && t.email === email) || (phone !== "" && t.phone === phone)) ?? null;

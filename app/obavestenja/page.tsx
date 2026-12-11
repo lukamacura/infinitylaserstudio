@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { AlertCircle, BellRing, CheckCircle2, RefreshCw, Send, Smartphone } from "lucide-react";
 import AdminHeader from "@/components/AdminHeader";
 import AdminLogin from "@/components/AdminLogin";
+import CommunityReactions from "@/components/CommunityReactions";
 import { useAdminAuth } from "@/lib/adminAuth";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
@@ -77,6 +78,14 @@ export default function ObavestenjaPage() {
         if (id === requestId.current) setStatus("failed");
       });
   }, [authenticated]);
+
+  // Reakcije stižu dok je stranica otvorena: osveži kad se admin vrati na karticu.
+  useEffect(() => {
+    if (!authenticated) return;
+    const onFocus = () => void reload();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [authenticated, reload]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -230,6 +239,14 @@ export default function ObavestenjaPage() {
                       <p className="text-[11px] font-poppins text-foreground/45">{stamp(b.sent_at)}</p>
                       {/* "naslov\ntekst" (sql/app_broadcast_zajednica.sql): naslov u prvom redu. */}
                       <p className="text-sm font-poppins text-foreground/85 mt-0.5 whitespace-pre-line">{b.note}</p>
+                      {/* Reakcije iz Zajednice (sql/app_broadcast_reakcije.sql); bez tog SQL-a polja nema. */}
+                      {b.post_id ? (
+                        <div className="mt-2.5">
+                          <CommunityReactions reactions={b.reactions ?? []} people={b.people ?? 0} />
+                        </div>
+                      ) : b.post_id === null ? (
+                        <p className="mt-2 text-[12px] font-poppins text-foreground/40">Nije u Zajednici, pa nema reakcija.</p>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

@@ -46,9 +46,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "db" }, { status: 500 });
   }
 
+  // community: ista poruka je i u Zajednici (okidač ispod), pa aplikacija ne
+  // prikazuje baner dok je Zajednica otvorena, nego poruku odmah ubaci u čet.
   const result = await sendPush(
     db,
-    tokens.map((to) => ({ to, title, body, data: { screen } })),
+    tokens.map((to) => ({ to, title, body, data: { screen, community: true } })),
   );
 
   const { error } = await db.from("app_push_log").insert({
