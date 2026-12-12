@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
-  AlertCircle, CalendarCheck, Clock, Hourglass, Mail, Phone, RefreshCw, RotateCcw, Star, Trash2, UserPlus,
+  AlertCircle, CalendarCheck, CalendarPlus, Clock, Hourglass, Mail, Phone, RefreshCw, RotateCcw, Star, Trash2, UserPlus,
 } from "lucide-react";
 import AdminHeader from "@/components/AdminHeader";
 import AdminLogin from "@/components/AdminLogin";
@@ -12,8 +12,9 @@ import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import { toDateStr } from "@/lib/availability";
 import {
-  bookedSince, byPriority, daysLabel, fetchUpcomingTerms, fetchWaitlist, hasDaysLeft, isExpired, markWaitlistBooked,
-  removeFromWaitlist, restoreToWaitlist, shortDay, windowLabel, type UpcomingTerm, type WaitEntry,
+  bookedSince, byPriority, daysLabel, fetchStudioSlots, fetchUpcomingTerms, fetchWaitlist, freeDays, freeDaysLabel,
+  hasDaysLeft, isExpired, markWaitlistBooked, removeFromWaitlist, restoreToWaitlist, shortDay, windowLabel,
+  type FreeDay, type StudioSlots, type UpcomingTerm, type WaitEntry,
 } from "@/lib/waitlist";
 
 const BELGRADE = new Intl.DateTimeFormat("sr-RS", {
@@ -39,6 +40,8 @@ function term(date: string, time: string): string {
 }
 
 const CARD = "bg-surface rounded-3xl border border-foreground/5 shadow-sm";
+/** A waiting client with a free term in their days and window - call them first. */
+const CARD_FREE = "bg-green-400/[0.08] rounded-3xl border border-green-400/45 shadow-sm";
 const SECTION = "text-[10px] font-bold font-poppins text-foreground/50 uppercase tracking-[0.2em] mb-3 px-1";
 const ACTION = "inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-[13px] font-semibold font-poppins transition-colors cursor-pointer disabled:opacity-50";
 
@@ -58,9 +61,10 @@ function ReturningTag({ returning }: { returning: boolean }) {
 /**
  * Lista čekanja - ručna (sql/waitlist_manual.sql). Clients who found no term
  * that suits them write down when they could come and whether they were here
- * before. The staff call them in this order - returning clients first, then
- * first-timers, each by the time they wrote in - book the term in the admin,
- * and mark them "Zakazan". Nothing here books on its own.
+ * before. The staff call them in this order - first those with a free term
+ * in the days and window they chose (green, with the times), then returning
+ * clients, then first-timers, each by the time they wrote in - book the term
+ * in the admin, and mark them "Zakazan". Nothing here books on its own.
  *
  * "Upiši klijenta" opens the site's booking form for this studio: a client who
  * calls is written in the same way, through the same checks.
@@ -73,6 +77,8 @@ export default function CekanjePage() {
   const [rows, setRows] = useState<WaitEntry[]>([]);
   /** The studio's terms from today on - who on the list already booked on their own. */
   const [terms, setTerms] = useState<UpcomingTerm[]>([]);
+  /** Hours, reservations and treatment lengths - who has a free term right now. */
+  const [slots, setSlots] = useState<StudioSlots | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [refreshing, setRefreshing] = useState(false);
   /** The row whose "Ukloni" was tapped once - a second tap removes it. */
@@ -88,14 +94,17 @@ export default function CekanjePage() {
   const reload = useCallback(async () => {
     const id = ++requestId.current;
     try {
-      const [data, upcoming] = await Promise.all([
+      const today = toDateStr(new Date());
+      const [data, upcoming, free] = await Promise.all([
         fetchWaitlist(location),
-        // Only a hint: the list shows without it.
-        fetchUpcomingTerms(location, toDateStr(new Date())).catch(() => null),
+        // Only hints: the list shows without them.
+        fetchUpcomingTerms(location, today).catch(() => null),
+        fetchStudioSlots(location, today).catch(() => null),
       ]);
       if (id !== requestId.current) return;
       setRows(data);
       if (upcoming) setTerms(upcoming);
+      if (free) setSlots(free);
       setStatus("ready");
     } catch {
       if (id === requestId.current) setStatus((s) => (s === "ready" ? s : "failed"));
@@ -162,9 +171,18 @@ export default function CekanjePage() {
     return <AdminLogin icon={Hourglass} location={location} onSignIn={signIn} checking={authState === null} />;
   }
 
-  const today = toDateStr(new Date());
-  const waiting = rows.filter((r) => r.status === "waiting" && !isExpired(r, today)).sort(byPriority);
+  const now = new Date();
+  const today = toDateStr(now);
+  /** Free terms in each waiting client's days and window, right now. */
+  const free = new Map<string, FreeDay[]>();
+  if (slots) {
+    for (const r of rows) if (r.status === "waiting") free.set(r.id, freeDays(r, slots, now));
+  }
+  const canBook = (r: WaitEntry) => (free.get(r.id)?.length ?? 0) > 0;
+  const waiting = rows.filter((r) => r.status === "waiting" && !isExpired(r, today))
+    .sort((a, b) => Number(canBook(b)) - Number(canBook(a)) || byPriority(a, b));
   const priority = waiting.filter((r) => r.returning_client).length;
+  const bookable = waiting.filter(canBook).length;
   const booked = rows.filter((r) => r.status === "booked")
     .sort((a, b) => (b.booked_at ?? b.created_at).localeCompare(a.booked_at ?? a.created_at));
   const gone = rows.filter((r) => r.status === "removed" || isExpired(r, today)).reverse();
@@ -174,7 +192,7 @@ export default function CekanjePage() {
       <AdminHeader
         current="cekanje"
         location={location}
-        onLocationChange={(next) => { setRows([]); setTerms([]); setStatus("loading"); setLocation(next); }}
+        onLocationChange={(next) => { setRows([]); setTerms([]); setSlots(null); setStatus("loading"); setLocation(next); }}
         onLogout={() => void signOut()}
       />
 
@@ -185,7 +203,9 @@ export default function CekanjePage() {
             <p className="text-[12px] font-poppins text-foreground/60 mt-1 leading-snug" aria-live="polite">
               {status === "ready"
                 ? waiting.length > 0
-                  ? `${waiting.length} čeka${priority > 0 ? ` · ${priority} već bilo na tretmanu` : ""} · zovite redom, odozgo`
+                  ? `${waiting.length} čeka${bookable > 0 ? ` · ${bookable} ima slobodan termin` : ""}${
+                      priority > 0 ? ` · ${priority} već bilo na tretmanu` : ""
+                    } · zovite redom, odozgo`
                   : "Niko ne čeka termin"
                 : " "}
             </p>
@@ -239,7 +259,7 @@ export default function CekanjePage() {
           <>
             {/* ── Waiting, in the order to call them ── */}
             <section>
-              <p className={SECTION}>Čekaju · prvo oni koji su već bili na tretmanu</p>
+              <p className={SECTION}>Čekaju · prvo zeleni (ima slobodan termin), pa oni koji su već bili</p>
               {waiting.length === 0 ? (
                 <div className={`${CARD} px-6 py-12 text-center`}>
                   <Hourglass size={32} className="mx-auto mb-2 opacity-20" />
@@ -253,13 +273,16 @@ export default function CekanjePage() {
                   {waiting.map((r, i) => {
                     const days = r.dates.filter((d) => d >= today);
                     const has = bookedSince(r, terms);
+                    const open = free.get(r.id) ?? [];
                     const busy = busyId === r.id;
                     return (
-                      <li key={r.id} className={`${CARD} p-4 sm:p-5`}>
+                      <li key={r.id} className={`${open.length > 0 ? CARD_FREE : CARD} p-4 sm:p-5`}>
                         <div className="flex items-start gap-3 sm:gap-4">
                           <span
                             className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold font-poppins tabular-nums ${
-                              r.returning_client ? "bg-accent/15 text-accent" : "bg-foreground/8 text-foreground/60"
+                              open.length > 0
+                                ? "bg-green-400/20 text-green-400"
+                                : r.returning_client ? "bg-accent/15 text-accent" : "bg-foreground/8 text-foreground/60"
                             }`}
                           >
                             {i + 1}
@@ -290,6 +313,13 @@ export default function CekanjePage() {
                                 </span>
                               )}
                             </p>
+
+                            {open.length > 0 && (
+                              <p className="flex items-start gap-1.5 mt-2 text-[13px] font-poppins text-green-400 leading-snug">
+                                <CalendarPlus size={15} className="shrink-0 mt-0.5" />
+                                <span><span className="font-semibold">Slobodno:</span> {freeDaysLabel(open)}</span>
+                              </p>
+                            )}
 
                             {has && (
                               <p className="flex items-start gap-1.5 mt-2 text-[12px] font-poppins text-amber-300 leading-snug">

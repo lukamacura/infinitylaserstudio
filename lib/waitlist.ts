@@ -4,8 +4,10 @@
  * writes down when they could come and whether they were here before; the
  * staff call them, returning clients first, and book the term themselves.
  */
-import { supabase } from "./supabase";
+import { calcBookingDuration, getAvailableSlots, supabase, timeToMinutes, type BusyRow } from "./supabase";
 import type { LocationId } from "./locations";
+import { fetchAvailability, laserDays, toDateStr, type AvailabilityData } from "./availability";
+import { fetchAll } from "./fetchAll";
 
 // ── The time window ───────────────────────────────────────────────────────────
 
@@ -75,6 +77,8 @@ export type WaitEntry = {
   customer_email: string;
   customer_phone: string;
   customer_note: string | null;
+  /** The treatments they want - their length decides which free times fit. */
+  service_ids: string[];
   services: { name: string; price: number }[];
   list_price: number | null;
   promo_code: string | null;
@@ -92,7 +96,7 @@ export type WaitEntry = {
 };
 
 const COLUMNS =
-  "id, location, customer_name, customer_email, customer_phone, customer_note, services, list_price, promo_code, " +
+  "id, location, customer_name, customer_email, customer_phone, customer_note, service_ids, services, list_price, promo_code, " +
   "dates, from_min, to_min, status, returning_client, booked_at, skip_reason, created_at";
 
 /** At least one of the days they chose is today or later ("YYYY-MM-DD"). */
@@ -191,6 +195,98 @@ export function bookedSince(
   const email = e.customer_email.trim().toLowerCase();
   const phone = phoneKey(e.customer_phone);
   return terms.find((t) => (email !== "" && t.email === email) || (phone !== "" && t.phone === phone)) ?? null;
+}
+
+// ── Free right now ────────────────────────────────────────────────────────────
+
+/** A day of theirs with free start times inside their window. */
+export type FreeDay = { date: string; times: string[] };
+
+/** What the free-time check needs, read once per list. */
+export type StudioSlots = {
+  availability: AvailabilityData;
+  /** The studio's reservations by date (cancelled ones do not block - getAvailableSlots). */
+  busy: Map<string, BusyRow[]>;
+  /** Service id → name and length. */
+  services: Map<string, { name: string; service_duration: number }>;
+};
+
+/**
+ * Days a client can pick reach today + 22 (public_waitlist_join), so the
+ * reservations past that are never needed.
+ */
+const WAIT_DAYS_AHEAD = 22;
+
+/** A free time today must leave room for the call and the trip - the site's 2-hour notice. */
+const TODAY_NOTICE_MIN = 120;
+
+/** The studio's hours, its reservations from today on and the treatments' lengths. */
+export async function fetchStudioSlots(location: LocationId, today: string): Promise<StudioSlots> {
+  const until = new Date(`${today}T00:00:00`);
+  until.setDate(until.getDate() + WAIT_DAYS_AHEAD);
+  const [availability, rows, services] = await Promise.all([
+    fetchAvailability(location),
+    fetchAll<BusyRow & { date: string }>((a, b) =>
+      supabase
+        .from("reservations")
+        .select("date, start_time, end_time, status, laser")
+        .eq("location", location)
+        .gte("date", today)
+        .lte("date", toDateStr(until))
+        .order("id")
+        .range(a, b),
+    ),
+    supabase.from("services").select("id, name, service_duration").then(({ data, error }) => {
+      if (error) throw error;
+      return data ?? [];
+    }),
+  ]);
+  const busy = new Map<string, BusyRow[]>();
+  for (const { date, ...r } of rows) {
+    const list = busy.get(date);
+    if (list) list.push(r);
+    else busy.set(date, [r]);
+  }
+  return { availability, busy, services: new Map(services.map((s) => [s.id, s])) };
+}
+
+/**
+ * The free times that suit them right now: on their days from today on, a
+ * start inside their window, long enough for their treatments plus the
+ * consultation (the length the admin's form books with), within a laser's
+ * working hours. Empty when a treatment of theirs is unknown.
+ */
+export function freeDays(
+  e: Pick<WaitEntry, "dates" | "from_min" | "to_min" | "service_ids">,
+  slots: StudioSlots,
+  now: Date = new Date(),
+): FreeDay[] {
+  const picked = e.service_ids.map((id) => slots.services.get(id));
+  if (picked.length === 0 || picked.some((s) => s === undefined)) return [];
+  const duration = calcBookingDuration(picked as { name: string; service_duration: number }[]);
+  const today = toDateStr(now);
+  const earliestToday = now.getHours() * 60 + now.getMinutes() + TODAY_NOTICE_MIN;
+  return [...e.dates].filter((d) => d >= today).sort().flatMap((date) => {
+    const lasers = laserDays(date, slots.availability);
+    if (lasers.length === 0) return [];
+    const times = getAvailableSlots(slots.busy.get(date) ?? [], duration, date === today ? earliestToday : undefined, lasers)
+      .filter((t) => {
+        const m = timeToMinutes(t);
+        return m >= e.from_min && m <= e.to_min;
+      });
+    return times.length > 0 ? [{ date, times }] : [];
+  });
+}
+
+/** "uto 15.12. u 10:00, 10:30, 11:00 +2 · sre 16.12. u 14:00 · još 2 dana" */
+export function freeDaysLabel(days: FreeDay[], maxDays = 3, maxTimes = 4): string {
+  const shown = days.slice(0, maxDays).map(({ date, times }) => {
+    const more = times.length - maxTimes;
+    return `${shortDay(date)} u ${times.slice(0, maxTimes).join(", ")}${more > 0 ? ` +${more}` : ""}`;
+  });
+  const moreDays = days.length - maxDays;
+  if (moreDays > 0) shown.push(`još ${moreDays} ${moreDays === 1 ? "dan" : "dana"}`);
+  return shown.join(" · ");
 }
 
 /** Takes someone off the list by hand. */
