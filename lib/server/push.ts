@@ -74,6 +74,8 @@ export async function sendPush(db: ServiceDb, messages: PushMessage[]): Promise<
             data: m.data ?? {},
             sound: "default",
             channelId: "default",
+            // Android podrazumeva "normal": telefon u mirovanju poruku odloži. iOS je već "high".
+            priority: "high",
           })),
         ),
         signal: AbortSignal.timeout(20_000),

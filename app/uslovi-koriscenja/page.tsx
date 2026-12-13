@@ -5,7 +5,7 @@ import { OG_BASE, SITE_URL } from "@/lib/seo";
 import { LOCATIONS, fullAddress } from "@/lib/locations";
 
 const PAGE_URL = `${SITE_URL}/uslovi-koriscenja`;
-const LAST_UPDATED = "11. decembar 2026.";
+const LAST_UPDATED = "13. decembar 2026.";
 const EMAIL = "ana.infinitystudio@gmail.com";
 
 /** Registered business details (APR), required on the site by law. */
@@ -35,7 +35,8 @@ export const metadata: Metadata = {
 
 const link = "text-accent underline underline-offset-4 hover:text-accent-soft transition-colors";
 
-type Section = { title: string; body: ReactNode };
+/** id: sidro za direktan link (npr. #brisanje-naloga, koji traži Google Play). */
+type Section = { title: string; body: ReactNode; id?: string };
 
 const termsSections: Section[] = [
   {
@@ -347,10 +348,41 @@ const privacySections: Section[] = [
         </p>
         <p>
           Obaveštenja isključujete u aplikaciji (Profil, Obaveštenja) ili u podešavanjima
-          telefona. Nalog brišete u aplikaciji (Profil, Obriši nalog): tada brišemo nalog, oznake
-          telefona, istoriju poslatih obaveštenja, reakcije, kod za preporuku i popuste. Karton i
-          termini ostaju kao evidencija studija, a njihovo brisanje možete tražiti na email iz
-          tačke Ko obrađuje podatke.
+          telefona. Kako se briše nalog, sa aplikacijom ili bez nje, piše u sledećoj tački.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: "Brisanje naloga",
+    id: "brisanje-naloga",
+    body: (
+      <>
+        <p>Nalog u aplikaciji Infinity Laser Studio možete obrisati na dva načina:</p>
+        <ol className="list-decimal pl-5 flex flex-col gap-2">
+          <li>
+            U aplikaciji: Profil, Obriši nalog, pa potvrdite. Nalog se briše odmah.
+          </li>
+          <li>
+            Bez aplikacije: pošaljite email na{" "}
+            <a href={`mailto:${EMAIL}?subject=Brisanje%20naloga`} className={link}>
+              {EMAIL}
+            </a>{" "}
+            sa naslovom „Brisanje naloga“ i navedite email adresu kojom se
+            prijavljujete u aplikaciju. Nalog brišemo najkasnije u roku od 30 dana i javljamo
+            Vam kada je obrisan.
+          </li>
+        </ol>
+        <p>
+          Tada brišemo podatke naloga (email adresu, ime i prezime, broj telefona, studio, izbor
+          tretmana za žene ili za muškarce i zdravstvenu napomenu), oznake telefona za
+          obaveštenja, istoriju poslatih obaveštenja, reakcije u Zajednici, kod za preporuku i
+          neiskorišćene popuste iz aplikacije.
+        </p>
+        <p>
+          Karton i termini u studiju nisu deo naloga i ostaju kao evidencija studija (tačka
+          Koliko dugo čuvamo podatke). Ako želite da obrišemo i njih, napišite to u istom emailu:
+          brišemo ih, osim podataka koje po zakonu moramo da čuvamo.
         </p>
       </>
     ),
@@ -510,7 +542,7 @@ export default function UsloviKoriscenjaPage() {
 
             <div className="flex flex-col gap-10">
               {part.sections.map((s, i) => (
-                <article key={s.title}>
+                <article key={s.title} id={s.id} className={s.id ? "scroll-mt-20" : undefined}>
                   <h3 className="font-playfair text-2xl sm:text-3xl text-foreground mb-4">
                     <span className="text-accent mr-2">{i + 1}.</span>
                     {s.title}
