@@ -20,9 +20,9 @@ import { giftCardPng } from "@/lib/server/giftCard";
  *          database (sql/paketici.sql, create_gift_order).
  *
  * Server-only env vars: SUPABASE_SERVICE_ROLE_KEY (to save), RESEND_API_KEY +
- * RESEND_FROM (the buyer's email); with NOTIFY_TEAM on also
- * BOOKING_NOTIFY_EMAIL (the studio's hidden copy) and N8N_PAKETICI_WEBHOOK_URL
- * (optional - posts the order to the admin group).
+ * RESEND_FROM (the emails), BOOKING_NOTIFY_EMAIL (the studio's own email with
+ * the whole order) and N8N_PAKETICI_WEBHOOK_URL (optional - posts the order
+ * to the admin group).
  */
 
 export async function GET() {
@@ -52,14 +52,6 @@ function text(v: unknown, max: number): string | null {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^[+0-9 ()/.-]{6,30}$/;
 
-/**
- * Whether the team hears about gift orders: a hidden copy of the buyer's
- * email to BOOKING_NOTIFY_EMAIL and a post to the admin group (n8n,
- * N8N_PAKETICI_WEBHOOK_URL). Off while the page is tested (user, 2026-12-03) -
- * the order then reaches the buyer's inbox and the gift_orders table only.
- * Turn on before real orders: until then nobody at the studio sees them.
- */
-const NOTIFY_TEAM = false;
 
 function bad(field: string) {
   return NextResponse.json({ ok: false, error: "invalid", field }, { status: 400 });
@@ -174,7 +166,7 @@ export async function POST(req: NextRequest) {
   // The box's QR code (/poklon/<code>); null if the database is older than the code column.
   const code = typeof saved?.code === "string" ? normalizeGiftCode(saved.code) : null;
 
-  // ── Tell the buyer (and, once NOTIFY_TEAM is on, the studio) ───────────────
+  // ── Tell the buyer and the studio ──────────────────────────────────────────
   // After the answer, so "Hvala" shows at once: drawing the gift card and
   // sending take a second or two, and the order is already saved - a failed
   // email must not hold up the order or look like it failed.
@@ -206,26 +198,43 @@ export async function POST(req: NextRequest) {
       postalCode: delivery === "posta" ? postal : null,
       deliveryNote: pickup ? null : note || null,
     };
+    // The ticket shown inside the email (cid), and for the buyer once more as a file to save.
+    const inline = (png: Buffer) => ({ filename: "paketic.png", content: png, contentType: "image/png", contentId: CARD_CID });
+    // Keyed by the box's code, not its number: numbers start again at 1 after
+    // test orders are deleted, and Resend keeps a key for 24 hours.
+    const key = `paketic-${code ?? orderNo}`;
     const tasks: Promise<unknown>[] = [
       sendClientEmail({
         to: email,
         subject: giftEmailSubject(mail, true),
         html: giftEmailHtml(mail, true),
         text: giftEmailText(mail, true),
-        idempotencyKey: `paketic-${orderNo}`,
+        idempotencyKey: key,
         tag: "[paketici]",
-        copyStudio: NOTIFY_TEAM,
-        // Shown in the email, and once more as a plain file to save.
+        copyStudio: false,
         attachments: card && code
-          ? [
-              { filename: "paketic.png", content: card, contentType: "image/png", contentId: CARD_CID },
-              { filename: voucherImageName(code), content: card, contentType: "image/png" },
-            ]
+          ? [inline(card), { filename: voucherImageName(code), content: card, contentType: "image/png" }]
           : undefined,
       }),
     ];
+    // The studio gets its own email: the whole order, to pack and deliver from.
+    const studio = process.env.BOOKING_NOTIFY_EMAIL;
+    if (studio) {
+      tasks.push(sendClientEmail({
+        to: studio,
+        subject: giftEmailSubject(mail, false),
+        html: giftEmailHtml(mail, false),
+        text: giftEmailText(mail, false),
+        idempotencyKey: `${key}-studio`,
+        tag: "[paketici]",
+        copyStudio: false,
+        attachments: card ? [inline(card)] : undefined,
+      }));
+    } else {
+      console.error(`[paketici] BOOKING_NOTIFY_EMAIL not set - the studio is not told about order ${orderNo}`);
+    }
     const hook = process.env.N8N_PAKETICI_WEBHOOK_URL;
-    if (NOTIFY_TEAM && hook) {
+    if (hook) {
       tasks.push(
         fetch(hook, {
           method: "POST",

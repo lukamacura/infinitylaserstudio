@@ -172,6 +172,8 @@ export function giftEmailText(d: GiftOrderEmail, toBuyer: boolean): string {
       "",
       d.dedication ? `Posveta:\n${d.dedication}` : "Bez posvete.",
       ...(d.code ? ["", `Kod paketića: ${formatGiftCode(d.code)}`] : []),
+      "",
+      "U kutiju ide odštampana QR kartica: skeniraj je telefonom i prevuci „Veži QR kod“. Paketić radi tek kad je u adminu označen kao plaćen.",
     ].join("\n");
   }
   const first = firstNameOf(d.name);

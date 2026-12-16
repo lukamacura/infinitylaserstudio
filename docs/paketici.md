@@ -32,7 +32,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Pregled („papir“) | `app/paketici/GiftSheet.tsx` |
 | Snimanje porudžbine | `app/api/paketici/route.ts` – cena se **ponovo računa iz baze** (`quoteGift`), cena iz pregledača se ne uzima |
 | Ekran „hvala“ | `StepDone` u `GiftFlow.tsx`: karta, 3 koraka, dugme SAČUVAJ KARTU |
-| Mejl | `lib/email/paketiciEmail.ts` – kupcu kratko (karta, dugme, 3 koraka, porudžbina u 3 reda); studiju sve detalje |
+| Mejl | `lib/email/paketiciEmail.ts` – kupcu kratko (karta, dugme, 3 koraka, porudžbina u 3 reda); studiju poseban mejl sa svim detaljima na `BOOKING_NOTIFY_EMAIL` (od 16. 12. 2026). Telegram grupi samo ako je podešen `N8N_PAKETICI_WEBHOOK_URL`. Ključ mejla je kod paketića, ne broj (brojevi kreću od 1 posle brisanja testova, a Resend pamti ključ 24 h) |
 | Karta (slika) | `lib/server/giftCard.tsx` → `/poklon/KOD/slika` (PNG 1080×1350) |
 | Stranica za čuvanje karte | `app/poklon/[code]/karta/page.tsx` – na nju vodi dugme iz mejla |
 | Dugme „Sačuvaj kartu“ | `app/poklon/SaveGiftImage.tsx` – iPhone: meni za deljenje → „Sačuvaj sliku“; Android i računar: direktno preuzimanje |
@@ -124,7 +124,6 @@ Ako menjaš jedno, promeni i drugo:
 ## Pre lansiranja (otvoreno 16. 12. 2026)
 
 - Šifra je uklonjena 16. 12. 2026. Još stoji **`robots: noindex`** u `app/paketici/page.tsx` – skinuti kad treba da se vidi na Google-u.
-- **`NOTIFY_TEAM = false`** u `app/api/paketici/route.ts` – studio ne dobija mejl ni Telegram za porudžbinu (vide se samo u adminu). Uključiti pre pravih porudžbina.
 - Test porudžbine su obrisane 16. 12. 2026 i brojanje vraćeno na 1. Nove test porudžbine otkazati u adminu (ili obrisati).
 - Plaćanje karticom se pojavljuje tek sa `NEXT_PUBLIC_PAKETICI_KARTICA=1`.
 - Pouzeće: označiti **Plaćeno** čim kurir potvrdi isporuku – ne čekati uplatu kurirske službe, inače ona skenira a poklon još „nije aktiviran“.
