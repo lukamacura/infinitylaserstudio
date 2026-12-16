@@ -45,7 +45,7 @@ Meta događaji: `Purchase` (porudžbina, `GiftFlow.tsx`) i `VslPlay` (pušten vi
 
 ## Baza
 
-SQL: `sql/paketici.sql` i `sql/paketici_redeem.sql` (oba primenjena u Supabase), `sql/paketici_kartice.sql` (kolona `card_code` – **još nije primenjen**). Šema se menja ručno, posle pregleda.
+SQL: `sql/paketici.sql` i `sql/paketici_redeem.sql` (oba primenjena u Supabase), `sql/paketici_kartice.sql` (kolona `card_code`, primenjen 16. 12. 2026). Šema se menja ručno, posle pregleda.
 
 ### Tabela `gift_orders`
 
@@ -120,7 +120,6 @@ Ako menjaš jedno, promeni i drugo:
 
 ## Pre lansiranja (otvoreno 16. 12. 2026)
 
-- **Primeniti `sql/paketici_kartice.sql`** pre pakovanja prvog paketića sa karticom (do tada `/k/KOD` pokazuje „Paketić se trenutno ne učitava“).
 - **Šifra** na /paketici, /poklon i /api/paketici: `lib/server/paketiciAccess.ts` i pozivi u stranicama. Za lansiranje: ukloniti je i skinuti `robots: noindex` u `app/paketici/page.tsx`.
 - **`NOTIFY_TEAM = false`** u `app/api/paketici/route.ts` – studio ne dobija mejl ni Telegram za porudžbinu (vide se samo u adminu). Uključiti pre pravih porudžbina.
 - **Test porudžbine** (5 komada) zauzimaju mesta – otkazati ih u adminu.
