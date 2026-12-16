@@ -47,7 +47,7 @@ Meta događaji: `Purchase` (porudžbina, `GiftFlow.tsx`) i `VslPlay` (pušten vi
 
 ## Baza
 
-SQL: `sql/paketici.sql` i `sql/paketici_redeem.sql` (oba primenjena u Supabase), `sql/paketici_kartice.sql` (kolona `card_code`, primenjen 16. 12. 2026). Šema se menja ručno, posle pregleda.
+SQL: `sql/paketici.sql` i `sql/paketici_redeem.sql` (oba primenjena u Supabase), `sql/paketici_kartice.sql` (kolona `card_code`) i `sql/paketici_placeno.sql` (paketić radi tek kad je plaćen) – oba primenjena 16. 12. 2026. Šema se menja ručno, posle pregleda.
 
 ### Tabela `gift_orders`
 
