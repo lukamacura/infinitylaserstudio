@@ -36,7 +36,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Karta (slika) | `lib/server/giftCard.tsx` → `/poklon/KOD/slika` (PNG 1080×1350) |
 | Stranica za čuvanje karte | `app/poklon/[code]/karta/page.tsx` – na nju vodi dugme iz mejla |
 | Dugme „Sačuvaj kartu“ | `app/poklon/SaveGiftImage.tsx` – iPhone: meni za deljenje → „Sačuvaj sliku“; Android i računar: direktno preuzimanje |
-| Stranica poklona | `app/poklon/[code]/page.tsx` + `GiftReveal.tsx` (zamotan poklon, otvaranje, konfete) |
+| Stranica poklona | `app/poklon/[code]/page.tsx` + `GiftReveal.tsx` (zamotan poklon, otvaranje, konfete – zamotan pri svakom otvaranju dok se ne zakaže prvi termin, posle toga odmah pokazuje šta je ostalo) |
 | Zakazivanje sa paketićem | `/?poklon=KOD` → `components/BookingModal.tsx` (`VoucherBanner`) |
 | Admin | `app/admin/paketici/page.tsx` + `lib/giftOrders.ts` |
 | Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`; nevezana → `CardGate.tsx`: admin prijava ako treba, izbor kupovine, „Veži QR kod“ prevlačenjem – `SlideToBind.tsx`) |

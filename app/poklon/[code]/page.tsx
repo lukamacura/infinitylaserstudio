@@ -83,10 +83,9 @@ function Voucher({ v }: { v: GiftVoucher }) {
 
   return (
     <GiftReveal
-      code={v.code}
       fromLine={fromLine}
       ribbon={forHer ? "gold" : "blue"}
-      // In use: straight to the facts - the unwrapping was the first time.
+      // In use: straight to what is left - wrapped only until the first booking.
       startOpen={started}
     >
       <h1 className="mt-2 text-balance text-center font-playfair text-[1.6rem] leading-tight text-foreground">

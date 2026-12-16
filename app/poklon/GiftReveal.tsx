@@ -1,42 +1,26 @@
 "use client";
 
-import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import GiftBox from "../paketici/GiftBox";
 import { CONFETTI } from "../paketici/confetti";
 
 /**
  * The first look at a gift box's voucher: the wrapped box and "Marko ti je
  * poklonio Infinity paketić", opened with one tap - then the voucher itself
- * with a burst of confetti. Opened once, it stays open on that device
- * (localStorage); a box already in use (or seen in the studio) opens at once.
+ * with a burst of confetti. Wrapped on every visit until the box is first
+ * used (`startOpen`); from then on the page opens straight to what is left.
  */
-const subscribe = (onChange: () => void) => {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
-};
-
-export default function GiftReveal({ code, fromLine, ribbon, startOpen, children }: {
-  code: string;
+export default function GiftReveal({ fromLine, ribbon, startOpen, children }: {
   /** "Marko ti je poklonio" */
   fromLine: string;
   ribbon: "gold" | "blue";
   startOpen: boolean;
   children: ReactNode;
 }) {
-  const key = `pk-opened-${code}`;
-  const openedBefore = useSyncExternalStore(
-    subscribe,
-    () => { try { return localStorage.getItem(key) === "1"; } catch { return false; } },
-    () => false,
-  );
   const [unwrapped, setUnwrapped] = useState(false);
+  const unwrap = () => setUnwrapped(true);
 
-  function unwrap() {
-    setUnwrapped(true);
-    try { localStorage.setItem(key, "1"); } catch { /* opens again next time */ }
-  }
-
-  if (!startOpen && !openedBefore && !unwrapped) {
+  if (!startOpen && !unwrapped) {
     return (
       <div className="mt-4 flex w-full max-w-sm flex-col items-center text-center">
         <button type="button" onClick={unwrap} aria-label="Otvori poklon" className="pk-unwrap cursor-pointer">
