@@ -38,7 +38,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Stranica poklona | `app/poklon/[code]/page.tsx` + `GiftReveal.tsx` (zamotan poklon, otvaranje, konfete) |
 | Zakazivanje sa paketićem | `/?poklon=KOD` → `components/BookingModal.tsx` (`VoucherBanner`) |
 | Admin | `app/admin/paketici/page.tsx` + `lib/giftOrders.ts` |
-| Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`) + `CardBind.tsx` (admin vezuje karticu) |
+| Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`; nevezana → `CardGate.tsx`: admin ide na `/admin/paketici?kartica=KOD`) |
 | QR kodovi za štampu | `scripts/kartice-qr.mjs` → `npm run kartice` → folder `kartice-qr/` |
 
 Meta događaji: `Purchase` (porudžbina, `GiftFlow.tsx`) i `VslPlay` (pušten video, `VslFrame.tsx`) – vidi `docs/meta_events.md`.
@@ -88,12 +88,12 @@ Zašto ovako: jedan izvor istine (rezervacije), nema brojača koji može da se r
 Kartice se štampaju unapred i ne pripadaju nijednom paketiću dok se ne spakuju. Zato nema redosleda koji može da se pomeša.
 
 1. **Jednom:** `npm run kartice` (ili `npm run kartice -- 20`) napravi `kartice-qr/` u root-u: `001.svg`… za dizajnera, `001.png`… (984 px) i `spisak.csv`. Svaki QR vodi na `https://www.infinitylaserstudio.com/k/KOD`, gde je KOD nasumičan (ista abeceda kao `gift_code()`). Skripta ne prepisuje postojeći folder.
-2. **Pakovanje:** kamerom telefona na kom si prijavljen u admin skeniraš bilo koju karticu → „Za koji paketić je ova kartica?“ → dodirneš paketić. Na listi su paketići sa statusom Nova / Potvrđena koji nemaju karticu. Posle toga ide „Pogrešan paketić? Odveži“.
+2. **Pakovanje:** kamerom telefona skeniraš bilo koju karticu → otvori se **/admin/paketici?kartica=KOD** (ako telefon nije prijavljen: „Prijava za studio“ na dnu stranice, pa admin šifra) → na vrhu traka „Kartica XXXXX-XXXXX“ → na paketiću koji pakuješ dodirneš **„Veži karticu“** (nude ga paketići Nova / Potvrđena bez kartice). Traka zatim kaže za koji je paketić vezana, uz „Odveži“ za pogrešan dodir.
 3. **Ona skenira:** vezana kartica → `/poklon/KOD` tog paketića. Nevezana (rezervna, izgubljena) → „Ovaj poklon još nije aktiviran“ + telefon. Otkazan paketić → „više ne važi“, kao i digitalna karta.
 
 - `kartice-qr/` je u `.gitignore` – repo je javan, a kod vezane kartice otvara poklon. Nevezani kodovi ne vrede ništa, pa folder ne treba čuvati: ako se izgubi, napravi se nov.
 - U bazi se pamti samo vezana kartica (`card_code`, unique). Tabela kartica ne postoji – odštampan kod koji nikad nije vezan ne radi ništa.
-- Ako admin nije prijavljen na telefonu, i on vidi „nije aktiviran“ – prvo se prijaviti u /admin.
+- Admin na telefonu koji nije prijavljen vidi isto što i ona („nije aktiviran“), ali dole ima diskretan link „Prijava za studio“ koji vodi u admin sa tom karticom.
 - Za štampu: QR najmanje 2,5–3 cm, taman na svetlom, beli rub oko koda ostaje, mat papir. Pre celog tiraža probni otisak skenirati iPhone-om i Android-om.
 
 ## Admin (/admin/paketici)

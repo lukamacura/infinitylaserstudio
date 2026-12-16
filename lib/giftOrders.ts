@@ -110,25 +110,8 @@ export async function updateGiftOrder(id: string, change: GiftOrderChange): Prom
 }
 
 // ── The printed card in the box (/k/<card>, sql/paketici_kartice.sql) ─────────
-// Printed ahead of time, bound to a box while packing: the admin scans the
-// card with a phone and taps the box being packed.
-
-/** A box still waiting for its card - what the card page lists. */
-export type CardlessOrder = Pick<
-  GiftOrderRow, "id" | "code" | "order_no" | "status" | "version" | "summary" | "customer_name" | "dedication"
->;
-
-/** Boxes not sent yet and without a card, oldest first. Throws when the read fails. */
-export async function fetchCardlessOrders(): Promise<CardlessOrder[]> {
-  const { data, error } = await supabase
-    .from("gift_orders")
-    .select("id, code, order_no, status, version, summary, customer_name, dedication")
-    .is("card_code", null)
-    .in("status", ["nova", "potvrdjena"])
-    .order("order_no", { ascending: true });
-  if (error) throw error;
-  return data ?? [];
-}
+// Printed ahead of time, bound to a box while packing: scanning an unbound
+// card opens /admin/paketici?kartica=<card>, where the box gets "Veži karticu".
 
 /**
  * Puts the card on the box - only if the box has none yet.

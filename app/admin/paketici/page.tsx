@@ -12,11 +12,11 @@ import { useAdminLocation } from "@/lib/adminLocation";
 import { getLocation, isLocationId, locationTheme } from "@/lib/locations";
 import { giftBookingPath } from "@/lib/giftPromo";
 import {
-  GIFT_STATUS_LABEL, codeInQuery, fetchGiftOrders, giftLeft, giftStatus, updateGiftOrder,
+  GIFT_STATUS_LABEL, bindGiftCard, codeInQuery, fetchGiftOrders, giftLeft, giftStatus, updateGiftOrder,
   type GiftOrder, type GiftOrderChange, type GiftStatus,
 } from "@/lib/giftOrders";
 import {
-  GIFT_LIMIT, formatGiftCode, formatRsd, treatmentsWord, voucherImagePath, voucherPath,
+  GIFT_LIMIT, formatGiftCode, formatRsd, normalizeGiftCode, treatmentsWord, voucherImagePath, voucherPath,
 } from "@/lib/paketici";
 
 const CARD = "bg-surface rounded-3xl border border-foreground/5 shadow-sm";
@@ -95,6 +95,10 @@ function matches(o: GiftOrder, q: string): boolean {
  * The search takes a code, a name or a phone - and a QR scanned with a USB
  * reader at the till (it types the whole address) opens that box. "Zakaži
  * sa paketićem" books a caller through the site's own form, box attached.
+ *
+ * ?kartica=<card>: a printed card scanned while packing (an unbound
+ * /k/<card> sends the admin here). A banner names the card and every box
+ * still being packed without one gets "Veži karticu".
  */
 export default function PaketiciAdminPage() {
   const { authenticated: authState, signIn, signOut } = useAdminAuth();
@@ -110,8 +114,20 @@ export default function PaketiciAdminPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
+  /** The printed card being packed (?kartica=), null when none. */
+  const [card, setCard] = useState<string | null>(null);
 
   const requestId = useRef(0);
+
+  // Read the card from the address once, after hydration - an external system.
+  useEffect(() => {
+    setCard(normalizeGiftCode(new URLSearchParams(window.location.search).get("kartica") ?? ""));
+  }, []);
+
+  function closeCard() {
+    setCard(null);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }
 
   const reload = useCallback(async () => {
     const id = ++requestId.current;
@@ -155,6 +171,23 @@ export default function PaketiciAdminPage() {
       void reload();
     } catch {
       setOrders(before);
+      setActionError("Nije sačuvano. Proverite internet i pokušajte ponovo.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  /** Puts the scanned card on this box; the banner then says where it went. */
+  async function bind(o: GiftOrder) {
+    if (!card) return;
+    setBusyId(o.id);
+    setActionError(null);
+    try {
+      const result = await bindGiftCard(o.id, card);
+      if (result === "card_taken") setActionError("Ova kartica je već vezana za drugi paketić.");
+      if (result === "box_has_card") setActionError(`Paketić br. ${o.order_no} već ima karticu - prvo je odvežite.`);
+      await reload();
+    } catch {
       setActionError("Nije sačuvano. Proverite internet i pokušajte ponovo.");
     } finally {
       setBusyId(null);
@@ -221,6 +254,16 @@ export default function PaketiciAdminPage() {
           )}
         </label>
 
+        {card && status === "ready" && (
+          <CardBanner
+            card={card}
+            boundTo={orders.find((o) => o.card_code === card) ?? null}
+            busy={busyId !== null}
+            onUnbind={(o) => void change(o, { card_code: null })}
+            onClose={closeCard}
+          />
+        )}
+
         {actionError && (
           <div className="flex items-center gap-2 px-4 py-3 rounded-2xl border border-red-400/40 bg-red-400/10 text-red-300 text-sm font-semibold font-poppins">
             <AlertCircle size={16} className="shrink-0" />{actionError}
@@ -284,6 +327,12 @@ export default function PaketiciAdminPage() {
                       onChange={(next) => void change(o, next)}
                       onCancel={() => cancel(o)}
                       onCancelBlur={() => setConfirmId((c) => (c === o.id ? null : c))}
+                      // The scanned card is free and this box is being packed without one.
+                      onBind={
+                        card && !orders.some((x) => x.card_code === card) && !o.card_code
+                          && (o.status === "nova" || o.status === "potvrdjena")
+                          ? () => void bind(o) : undefined
+                      }
                     />
                   ))}
                 </ul>
@@ -296,6 +345,47 @@ export default function PaketiciAdminPage() {
   );
 }
 
+/**
+ * The printed card scanned while packing: which box to tap, or - once bound -
+ * which box it went into, with "Odveži" for a wrong tap.
+ */
+function CardBanner({ card, boundTo, busy, onUnbind, onClose }: {
+  card: string;
+  boundTo: GiftOrder | null;
+  busy: boolean;
+  onUnbind: (o: GiftOrder) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className={`flex items-start gap-3 px-4 py-3.5 rounded-2xl border font-poppins ${
+      boundTo ? "border-green-400/40 bg-green-400/10" : "border-accent/50 bg-accent/10"
+    }`}>
+      {boundTo
+        ? <Check size={20} strokeWidth={3} className="shrink-0 mt-0.5 text-green-400" />
+        : <ScanLine size={20} className="shrink-0 mt-0.5 text-accent" />}
+      <div className="flex-1 min-w-0">
+        <p className="text-[14px] font-semibold">
+          Kartica <span className="font-mono tracking-[0.12em]">{formatGiftCode(card)}</span>
+          {boundTo ? " je vezana" : ""}
+        </p>
+        {boundTo ? (
+          <p className="mt-0.5 text-[13px] text-foreground/70 leading-snug">
+            Paketić br. {boundTo.order_no} · {boundTo.customer_name}. Stavite je u kutiju.{" "}
+            <button type="button" onClick={() => onUnbind(boundTo)} disabled={busy} className="text-foreground/50 hover:text-foreground underline underline-offset-2 cursor-pointer">
+              Odveži
+            </button>
+          </p>
+        ) : (
+          <p className="mt-0.5 text-[13px] text-foreground/70 leading-snug">Dodirnite „Veži karticu“ na paketiću koji pakujete.</p>
+        )}
+      </div>
+      <button type="button" onClick={onClose} aria-label="Zatvori" className="shrink-0 text-foreground/40 hover:text-foreground cursor-pointer">
+        <X size={18} />
+      </button>
+    </div>
+  );
+}
+
 const DELIVERY_ICON = { novi_sad: Truck, posta: Mail, studio: Store } as const;
 const DELIVERY_SHORT: Record<string, string> = {
   novi_sad: "Dostava u Novom Sadu",
@@ -303,13 +393,15 @@ const DELIVERY_SHORT: Record<string, string> = {
   studio: "Lično preuzimanje u studiju",
 };
 
-function OrderCard({ o, busy, confirming, onChange, onCancel, onCancelBlur }: {
+function OrderCard({ o, busy, confirming, onChange, onCancel, onCancelBlur, onBind }: {
   o: GiftOrder;
   busy: boolean;
   confirming: boolean;
   onChange: (next: GiftOrderChange) => void;
   onCancel: () => void;
   onCancelBlur: () => void;
+  /** A scanned card can go into this box. */
+  onBind?: () => void;
 }) {
   const st = giftStatus(o.status);
   const cancelled = st === "otkazana";
@@ -410,6 +502,10 @@ function OrderCard({ o, busy, confirming, onChange, onCancel, onCancelBlur }: {
               </button>
             )}
           </span>
+        ) : onBind ? (
+          <button type="button" onClick={onBind} disabled={busy} className={`${ACTION} bg-accent/20 text-accent ring-1 ring-accent/60 hover:bg-accent/30`}>
+            <ScanLine size={14} />Veži karticu
+          </button>
         ) : packing && (
           <span className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-amber-400/12 text-amber-300 font-semibold">
             <ScanLine size={12} />Bez kartice · skeniraj je telefonom

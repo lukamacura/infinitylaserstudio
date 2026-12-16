@@ -4,7 +4,7 @@ import "../../paketici/paketici.css";
 import Garland from "../../paketici/Garland";
 import Snow from "../../paketici/Snow";
 import GiftNotice from "../../poklon/GiftNotice";
-import CardBind from "./CardBind";
+import CardGate from "./CardGate";
 import { findGiftByCard } from "@/lib/server/paketici";
 import { normalizeGiftCode, voucherPath } from "@/lib/paketici";
 
@@ -12,7 +12,7 @@ import { normalizeGiftCode, voucherPath } from "@/lib/paketici";
  * The printed card in a gift box (/k/<card>). Cards are printed ahead of time
  * (scripts/kartice-qr.mjs) and belong to no box until one is packed:
  *  - bound to a box → straight to that box's page (/poklon/<code>)
- *  - not bound, an admin → "which box is this card for?" (CardBind)
+ *  - not bound, an admin → /admin/paketici?kartica=<card>, "Veži karticu" (CardGate)
  *  - not bound, anyone else → "not activated yet"
  * The bound check is on the server, so she never waits for the admin check.
  */
@@ -40,7 +40,7 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
       ) : !card ? (
         <GiftNotice title="Ovaj kod ne postoji" text="Proveri da li je skeniran ceo kod ili nas pozovi." />
       ) : (
-        <CardBind
+        <CardGate
           card={card}
           notice={<GiftNotice title="Ovaj poklon još nije aktiviran" text="Javi nam se i odmah ćemo proveriti." />}
         />
