@@ -38,7 +38,7 @@ import { DATA_CHANGED_EVENT } from "@/lib/infy/events";
 import { applyComboRules, computeReservationPrice, isGiftPromoCode, isGiftService, lateCancelFee, type PriceResult } from "@/lib/pricing";
 import { parseBundlePromo } from "@/lib/bundles";
 import { parseGiftPromo } from "@/lib/giftPromo";
-import { formatGiftCode } from "@/lib/paketici";
+import AdminGiftBox from "@/components/AdminGiftBox";
 import { isComboService, isFullBody, isAllowedWithFullBody, EMAIL_REGEX } from "@/components/booking/shared";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -3152,20 +3152,7 @@ export default function AdminPage() {
                           Paket{selectedPrice.bundleSessions ? ` ${selectedPrice.bundleSessions}×` : ""} · iskorišćen tretman
                         </span>
                       )}
-                      {selectedPrice.kind === "poklon" && (() => {
-                        const g = parseGiftPromo(selectedPrice.promoCode);
-                        if (!g) return null;
-                        const what = [
-                          g.session ? "tretman iz paketića" : null,
-                          g.amount ? `${g.drawn.toLocaleString("sr-RS")} RSD sa iznosa` : null,
-                          g.bonus ? "gratis tretman" : null,
-                        ].filter(Boolean).join(" + ");
-                        return (
-                          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold font-poppins uppercase tracking-widest text-accent bg-accent/10 px-2.5 py-1 rounded-lg border border-accent/15">
-                            <Gift size={11} strokeWidth={2.5} /> Paketić {formatGiftCode(g.code)} · {what}
-                          </span>
-                        );
-                      })()}
+                      {selectedPrice.kind === "poklon" && <AdminGiftBox promoCode={selectedPrice.promoCode} />}
                       {selectedPrice.studentOff && (
                         <span className="text-[10px] font-bold font-poppins uppercase tracking-widest text-amber-300 bg-amber-400/10 px-2.5 py-1 rounded-lg border border-amber-400/30">
                           −20% student · uz indeks

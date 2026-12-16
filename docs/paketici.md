@@ -39,7 +39,8 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Stranica poklona | `app/poklon/[code]/page.tsx` + `GiftReveal.tsx` (zamotan poklon, otvaranje, konfete) |
 | Zakazivanje sa paketićem | `/?poklon=KOD` → `components/BookingModal.tsx` (`VoucherBanner`) |
 | Admin | `app/admin/paketici/page.tsx` + `lib/giftOrders.ts` |
-| Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`; nevezana → `CardGate.tsx`: adminu velika QR ikonica i „Veži QR kod“ prevlačenjem, `SlideToBind.tsx`) |
+| Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`; nevezana → `CardGate.tsx`: admin prijava ako treba, izbor kupovine, „Veži QR kod“ prevlačenjem – `SlideToBind.tsx`) |
+| Paketić u kalendaru | `components/AdminGiftBox.tsx` u detaljima termina (`app/admin/page.tsx`): šta je paketić, kupac, plaćen, šta je ovaj termin uzeo, koliko je ostalo |
 | QR kodovi za štampu | `scripts/kartice-qr.mjs` → `npm run kartice` → folder `kartice-qr/` |
 
 Meta događaji: `Purchase` (porudžbina, `GiftFlow.tsx`) i `VslPlay` (pušten video, `VslFrame.tsx`) – vidi `docs/meta_events.md`.
@@ -90,12 +91,12 @@ Zašto ovako: jedan izvor istine (rezervacije), nema brojača koji može da se r
 Kartice se štampaju unapred i ne pripadaju nijednom paketiću dok se ne spakuju. Zato nema redosleda koji može da se pomeša.
 
 1. **Jednom:** `npm run kartice` (ili `npm run kartice -- 20`) napravi `kartice-qr/` u root-u: `001.svg`… za dizajnera, `001.png`… (984 px) i `spisak.csv`. Svaki QR vodi na `https://www.infinitylaserstudio.com/k/KOD`, gde je KOD nasumičan (ista abeceda kao `gift_code()`). Skripta ne prepisuje postojeći folder.
-2. **Pakovanje:** kamerom telefona skeniraš bilo koju karticu → velika QR ikonica, „Veži QR kod“ i paketić u koji ide (najstariji bez QR koda; ako ih čeka više, dodirneš pravi) → **prevučeš udesno**. Posle toga „QR kod je vezan · Paketić br. N“, uz „Odveži“ za pogrešan paketić. Kratak potez ili dodir ne vezuje ništa.
+2. **Pakovanje:** kamerom telefona skeniraš bilo koju karticu. Ako telefon nije prijavljen, odmah traži admin šifru. Zatim: velika QR ikonica, „Veži QR kod“ i kupovine bez QR koda (broj, kupac, cena, za nju/njega, sadržaj, posveta, plaćeno ili ne). Jedna kupovina je odmah izabrana, od više dodirneš pravu → **prevučeš udesno**. Posle toga „QR kod je vezan · Paketić br. N“, uz „Odveži“ za pogrešan paketić. Kratak potez ili dodir ne vezuje ništa.
 3. **Ona skenira:** vezana i plaćena → `/poklon/KOD` („X ti je poklonio…“). Vezana a neplaćena, ili nevezana (rezervna, izgubljena) → „Ovaj poklon još nije aktiviran“ + telefon. Otkazan paketić → „više ne važi“, kao i digitalna karta.
 
 - `kartice-qr/` je u `.gitignore` – repo je javan, a kod vezane kartice otvara poklon. Nevezani kodovi ne vrede ništa, pa folder ne treba čuvati: ako se izgubi, napravi se nov.
 - U bazi se pamti samo vezana kartica (`card_code`, unique). Tabela kartica ne postoji – odštampan kod koji nikad nije vezan ne radi ništa.
-- Admin na telefonu koji nije prijavljen vidi isto što i ona („nije aktiviran“), ali dole ima diskretan „Prijava za studio“: admin šifra, pa odmah „Veži QR kod“ na istoj stranici.
+- Nevezanu karticu skenira samo studio (u kutiju ide tek vezana), zato nevezana kartica odmah vodi na admin prijavu.
 - Za štampu: QR najmanje 2,5–3 cm, taman na svetlom, beli rub oko koda ostaje, mat papir. Pre celog tiraža probni otisak skenirati iPhone-om i Android-om.
 
 ## Admin (/admin/paketici)
@@ -105,7 +106,7 @@ Namerno jednostavno (odluka vlasnika 16. 12. 2026):
 - Vrh: prodato od 50 i naplaćeno. Pretraga po imenu, telefonu, broju ili kodu.
 - Dve grupe: **Čeka uplatu** (paketić još ne radi) i **Plaćeni · aktivni**; otkazani su skriveni.
 - Kartica porudžbine: ime, cena, za nju/njega + sadržaj, dostava, posveta, a kad se koristi jedan red „Korišćen · ostalo …“. Dva velika polja: **QR vezan / Bez QR koda** i dugme **Označi plaćeno / Plaćeno**. Dole sitno: telefon, „Odveži QR“, „Otkaži“ (dva dodira).
-- U kalendaru (`app/admin/page.tsx`) termin sa paketićem ima ikonicu poklona, a u detaljima piše šta je paketić pokrio.
+- U kalendaru (`app/admin/page.tsx`) termin sa paketićem ima ikonicu poklona. U detaljima termina (`AdminGiftBox`): br. i sadržaj paketića (iznos / regije / paket + gratis), kupac, za nju/njega, plaćen, šta je ovaj termin uzeo i **koliko je ostalo** (tretmani urađeno/zakazano ili RSD, gratis) – računa se iz rezervacija, isto kao što ona vidi na stranici poklona i u formi za zakazivanje.
 
 ## Stvari koje moraju da se poklapaju
 

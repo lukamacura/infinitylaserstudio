@@ -36,7 +36,6 @@ export const PACKAGE_SIZES = [3, 6, 8] as const;
 export const MIN_SESSIONS = 2;
 export const MAX_SESSIONS = 8;
 export const DEFAULT_SESSIONS = 6;
-export const DEFAULT_PACKAGE = 6;
 
 /** The studio whose prices (and address) the gift uses. */
 export const GIFT_LOCATION = "novi_sad" as const;
@@ -285,8 +284,6 @@ export const voucherTicketPath = (code: string) => `/poklon/${code}/karta`;
 /** The gift card picture (lib/server/giftCard.tsx); `download` asks the browser to save it. */
 export const voucherImagePath = (code: string, download = false) =>
   `/poklon/${code}/slika${download ? "?preuzmi=1" : ""}`;
-/** A printed card scanned while packing: /admin/paketici offers "Veži karticu" on the boxes. */
-export const adminCardPath = (card: string) => `/admin/paketici?kartica=${card}`;
 /** What the saved picture is called on the phone. */
 export const voucherImageName = (code: string) => `Infinity-paketic-${formatGiftCode(code)}.png`;
 

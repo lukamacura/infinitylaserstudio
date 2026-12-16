@@ -11,9 +11,10 @@ import { normalizeGiftCode, voucherPath } from "@/lib/paketici";
 /**
  * The printed card in a gift box (/k/<card>). Cards are printed ahead of time
  * (scripts/kartice-qr.mjs) and belong to no box until one is packed:
- *  - bound to a box → straight to that box's page (/poklon/<code>)
- *  - not bound, an admin → /admin/paketici?kartica=<card>, "Veži karticu" (CardGate)
- *  - not bound, anyone else → "not activated yet"
+ *  - bound to a box → straight to that box's page (/poklon/<code>), where
+ *    she sees "X ti je poklonio…" once the box is paid
+ *  - not bound → binding it (CardGate): the admin password if the phone is
+ *    not signed in, then pick the box and slide "Veži QR kod"
  * The bound check is on the server, so she never waits for the admin check.
  */
 export const metadata: Metadata = {
@@ -40,10 +41,7 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
       ) : !card ? (
         <GiftNotice title="Ovaj kod ne postoji" text="Proveri da li je skeniran ceo kod ili nas pozovi." />
       ) : (
-        <CardGate
-          card={card}
-          notice={<GiftNotice title="Ovaj poklon još nije aktiviran" text="Javi nam se i odmah ćemo proveriti." />}
-        />
+        <CardGate card={card} />
       )}
     </main>
   );

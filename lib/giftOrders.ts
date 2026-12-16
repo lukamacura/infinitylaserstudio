@@ -21,12 +21,10 @@ export type GiftStatus = "nova" | "potvrdjena" | "poslata" | "preuzeta" | "otkaz
 
 /** One booking made with a box. */
 export interface GiftBooking {
-  id: string;
   date: string;
   /** "14:00" */
   time: string;
-  location: string;
-  customerName: string;
+  /** Still ahead (Belgrade time) - booked, not done yet. */
   upcoming: boolean;
   session: boolean;
   bonus: boolean;
@@ -58,24 +56,22 @@ function belgradeNow(): string {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
-/** Every order, newest first, each with its usage. Throws when a read fails. */
-export async function fetchGiftOrders(): Promise<GiftOrder[]> {
-  const [orders, bookings] = await Promise.all([
-    supabase.from("gift_orders").select("*").order("order_no", { ascending: false }),
-    supabase
-      .from("reservations")
-      .select("id, date, start_time, location, customer_name, promo_code")
-      .in("status", ["confirmed", "pending"])
-      .ilike("promo_code", "poklon-%")
-      .order("date", { ascending: true })
-      .order("start_time", { ascending: true }),
-  ]);
-  if (orders.error) throw orders.error;
-  if (bookings.error) throw bookings.error;
+/** Confirmed bookings whose promo_code matches `pattern` (poklon-…), oldest first. */
+function giftBookings(pattern: string) {
+  return supabase
+    .from("reservations")
+    .select("date, start_time, promo_code")
+    .in("status", ["confirmed", "pending"])
+    .ilike("promo_code", pattern)
+    .order("date", { ascending: true })
+    .order("start_time", { ascending: true });
+}
 
+/** Each box's usage from its bookings - counted like gift_usage in the database. */
+function usageByCode(rows: { date: string; start_time: string; promo_code: string | null }[]): Map<string, GiftUsage> {
   const now = belgradeNow();
   const byCode = new Map<string, GiftUsage>();
-  for (const r of bookings.data ?? []) {
+  for (const r of rows) {
     const g = parseGiftPromo(r.promo_code);
     if (!g) continue;
     const u = byCode.get(g.code) ?? { sessionsUsed: 0, bonusUsed: false, amountUsed: 0, bookings: [] };
@@ -84,13 +80,35 @@ export async function fetchGiftOrders(): Promise<GiftOrder[]> {
     u.amountUsed += g.drawn;
     const time = String(r.start_time).slice(0, 5);
     u.bookings.push({
-      id: r.id, date: r.date, time, location: r.location ?? "novi_sad", customerName: r.customer_name,
-      upcoming: `${r.date} ${time}` >= now, session: g.session, bonus: g.bonus, drawn: g.drawn,
+      date: r.date, time, upcoming: `${r.date} ${time}` >= now, session: g.session, bonus: g.bonus, drawn: g.drawn,
     });
     byCode.set(g.code, u);
   }
+  return byCode;
+}
 
-  return (orders.data ?? []).map((o) => ({ ...o, usage: byCode.get(o.code) ?? EMPTY_USAGE }));
+/** Every order, newest first, each with its usage. Throws when a read fails. */
+export async function fetchGiftOrders(): Promise<GiftOrder[]> {
+  const [orders, bookings] = await Promise.all([
+    supabase.from("gift_orders").select("*").order("order_no", { ascending: false }),
+    giftBookings("poklon-%"),
+  ]);
+  if (orders.error) throw orders.error;
+  if (bookings.error) throw bookings.error;
+  const usage = usageByCode(bookings.data ?? []);
+  return (orders.data ?? []).map((o) => ({ ...o, usage: usage.get(o.code) ?? EMPTY_USAGE }));
+}
+
+/** One box by its code with its usage - for a booking in the calendar. null = no such box. Throws when a read fails. */
+export async function fetchGiftBox(code: string): Promise<GiftOrder | null> {
+  const [order, bookings] = await Promise.all([
+    supabase.from("gift_orders").select("*").eq("code", code).maybeSingle(),
+    giftBookings(`poklon-${code.toLowerCase()}-%`),
+  ]);
+  if (order.error) throw order.error;
+  if (bookings.error) throw bookings.error;
+  if (!order.data) return null;
+  return { ...order.data, usage: usageByCode(bookings.data ?? []).get(code) ?? EMPTY_USAGE };
 }
 
 /** What an admin may change: cancel, paid, and taking the printed card off ("Odveži"). */
@@ -106,13 +124,15 @@ export async function updateGiftOrder(id: string, change: GiftOrderChange): Prom
 // the phone's camera and slides "Veži QR kod" on the page it opens (app/k).
 
 /** A box without a card yet - what the card page offers. */
-export type CardlessOrder = Pick<GiftOrderRow, "id" | "code" | "order_no" | "version" | "summary" | "customer_name">;
+export type CardlessOrder = Pick<
+  GiftOrderRow, "id" | "code" | "order_no" | "version" | "summary" | "bonus" | "total" | "customer_name" | "dedication" | "paid"
+>;
 
 /** Boxes not cancelled and without a card, oldest first. Throws when the read fails. */
 export async function fetchCardlessOrders(): Promise<CardlessOrder[]> {
   const { data, error } = await supabase
     .from("gift_orders")
-    .select("id, code, order_no, version, summary, customer_name")
+    .select("id, code, order_no, version, summary, bonus, total, customer_name, dedication, paid")
     .is("card_code", null)
     .neq("status", "otkazana")
     .order("order_no", { ascending: true });
