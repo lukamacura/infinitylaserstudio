@@ -1,11 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import Script from "next/script";
-import type { CSSProperties } from "react";
-import { Play } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Loader2, Play } from "lucide-react";
 import { SPARKLE } from "./GiftBox";
-import { VSL_ASPECT, VSL_WISTIA_ID } from "@/lib/paketici";
+import { VSL_ASPECT, VSL_MINUTES, VSL_YOUTUBE_ID } from "@/lib/paketici";
 
 /** Gold sparkles twinkling at the frame's corners. */
 const SPARKLES = [
@@ -15,19 +14,98 @@ const SPARKLES = [
   { pos: "-right-3.5 -bottom-3.5", size: 24, t: "2.6s", d: "0.4s" },
 ];
 
+// ── The YouTube player API ───────────────────────────────────────────────────
+// The player is made with the API, not a plain iframe: it is told to play as
+// soon as it is ready, so one tap on the poster starts the video on phones
+// too (a plain autoplay iframe often waits for a second tap on iOS).
+
+interface YTPlayer { playVideo(): void; destroy(): void }
+interface YTNamespace { Player: new (el: HTMLElement, opts: Record<string, unknown>) => YTPlayer }
+type YTWindow = Window & { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void; fbq?: (...args: unknown[]) => void };
+
+let api: Promise<YTNamespace> | null = null;
+
+/** Loads https://www.youtube.com/iframe_api once per page; a failed load is tried again next time. */
+function loadYouTubeApi(): Promise<YTNamespace> {
+  const w = window as YTWindow;
+  api ??= new Promise<YTNamespace>((resolve, reject) => {
+    if (w.YT?.Player) { resolve(w.YT); return; }
+    const before = w.onYouTubeIframeAPIReady;
+    w.onYouTubeIframeAPIReady = () => {
+      before?.();
+      if (w.YT?.Player) resolve(w.YT);
+    };
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.async = true;
+    s.onerror = () => { api = null; reject(new Error("YouTube API not loaded")); };
+    document.head.appendChild(s);
+  });
+  return api;
+}
+
 /**
  * Branka's video. Full column width, but never taller than the screen leaves
  * it (`--vsl-h`, paketici.css), so the headline, the video and the button
- * are all in view at once. Wistia opens it as a popover (full screen on a
- * phone). Until the video exists (VSL_WISTIA_ID) the frame shows Branka with
- * "Video uskoro". A gold halo breathes around it (`glow-halo`, globals.css).
+ * are all in view at once. Until it is tapped it is only the thumbnail - no
+ * YouTube code on the first load; the player's code is fetched the moment a
+ * finger or the mouse comes near (or a few seconds after the page settles),
+ * and the video plays in place. A gold halo breathes around it (`glow-halo`),
+ * a light runs around its edge (`.pk-vsl-ring`), the thumbnail drifts in
+ * slowly and rings spread from the play button until it is tapped.
  */
 export default function VslFrame() {
+  const [state, setState] = useState<"poster" | "loading" | "playing">("poster");
+  /** The API could not load - a plain player instead. */
+  const [plain, setPlain] = useState(false);
+  const slot = useRef<HTMLDivElement>(null);
+  const player = useRef<YTPlayer | null>(null);
+
+  const warm = () => { void loadYouTubeApi().catch(() => { /* a plain player on tap */ }); };
+
+  // Ready before the tap for most visitors; never on the first screen's critical path.
+  useEffect(() => {
+    const t = setTimeout(warm, 4000);
+    return () => {
+      clearTimeout(t);
+      player.current?.destroy();
+    };
+  }, []);
+
+  async function play() {
+    if (state !== "poster") return;
+    setState("loading");
+    (window as YTWindow).fbq?.("trackCustom", "VslPlay", { content_name: "Infinity paketić" });
+    try {
+      const YT = await loadYouTubeApi();
+      if (!slot.current) return;
+      const el = document.createElement("div");
+      slot.current.appendChild(el);
+      player.current = new YT.Player(el, {
+        host: "https://www.youtube-nocookie.com",
+        videoId: VSL_YOUTUBE_ID,
+        width: "100%",
+        height: "100%",
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+        events: {
+          onReady: (e: { target: YTPlayer }) => {
+            e.target.playVideo();
+            setState("playing");
+          },
+        },
+      });
+    } catch {
+      setPlain(true);
+      setState("playing");
+    }
+  }
+
   return (
     <div
-      className="pk-vsl glow-halo relative w-full rounded-[18px]"
-      style={{ aspectRatio: `${VSL_ASPECT}`, maxWidth: `calc(var(--vsl-h) * ${VSL_ASPECT})`, "--glow": "var(--accent)" } as CSSProperties}
+      className="pk-vsl pk-in-zoom glow-halo relative w-full rounded-[18px]"
+      style={{ aspectRatio: `${VSL_ASPECT}`, maxWidth: `calc(var(--vsl-h) * ${VSL_ASPECT})`, "--glow": "var(--accent)", "--in": "0.42s" } as CSSProperties}
     >
+      <span className="pk-vsl-ring" aria-hidden="true" />
       {SPARKLES.map((sp, i) => (
         <svg
           key={i}
@@ -41,51 +119,59 @@ export default function VslFrame() {
           <path d={SPARKLE} fill="#F6E3B4" />
         </svg>
       ))}
-      <div className="absolute inset-0 overflow-hidden rounded-[18px] bg-[#1E1017] ring-1 ring-accent/45 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]">
-        {VSL_WISTIA_ID ? (
-          <>
-            <style>{`
-              wistia-player[media-id='${VSL_WISTIA_ID}']:not(:defined) {
-                background: center / cover no-repeat url('https://fast.wistia.com/embed/medias/${VSL_WISTIA_ID}/swatch');
-                display: block;
-                width: 100%;
-                height: 100%;
-              }
-            `}</style>
-            {/* After the page has loaded: the player costs ~1.2s of main thread on a mid-range phone. */}
-            <Script src="https://fast.wistia.com/player.js" strategy="lazyOnload" type="module" />
-            <Script src={`https://fast.wistia.com/embed/${VSL_WISTIA_ID}.js`} strategy="lazyOnload" type="module" />
-            {/* @ts-expect-error - wistia-player is a web component */}
-            <wistia-player media-id={VSL_WISTIA_ID} wistia-popover="true" aspect={String(VSL_ASPECT)} style={{ width: "100%", height: "100%" }} />
-          </>
-        ) : (
-          <>
-            {/* Portrait photo in a wide frame: keep her face in the band that shows. */}
-            <Image
-              src="/team/branka.webp"
-              alt="Branka iz Infinity Laser Studija"
-              fill
-              priority
-              sizes="(max-width: 768px) 100vw, 768px"
-              className="object-cover object-[50%_22%]"
-            />
-            <div className="absolute inset-0 bg-linear-to-t from-black/75 via-black/15 to-black/25" />
-            <span className="absolute right-3 top-3 rounded-full bg-black/45 px-2.5 py-1 font-poppins text-[11px] font-semibold text-foreground/90 backdrop-blur-sm">
-              Video uskoro
-            </span>
-            <span
-              className="glow-halo absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full metal shadow-xl sm:h-16 sm:w-16"
-              style={{ "--glow": "var(--accent)" } as CSSProperties}
-              aria-hidden="true"
-            >
-              <Play size={24} className="ml-1" fill="currentColor" />
-            </span>
-            <span className="absolute inset-x-3 bottom-2.5 text-left sm:inset-x-4 sm:bottom-3.5">
-              <span className="block font-playfair text-base leading-tight text-foreground sm:text-lg">Branka</span>
-              <span className="block font-poppins text-[11px] text-foreground/70 sm:text-[12px]">Šta žene stvarno žele - i kada epilacija nije moguća</span>
-            </span>
-          </>
+      <div className="absolute inset-0 overflow-hidden rounded-[18px] bg-[#1E1017] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]">
+        {/* The player goes here (made by the API, not by React). */}
+        <div ref={slot} className="absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full" />
+        {plain && (
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${VSL_YOUTUBE_ID}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
+            title="Infinity paketić - video"
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full"
+          />
         )}
+
+        {/* The poster: YouTube's own thumbnail, with one play button */}
+        <button
+          type="button"
+          onClick={() => void play()}
+          onPointerEnter={warm}
+          onTouchStart={warm}
+          onFocus={warm}
+          aria-label={`Pusti video (${VSL_MINUTES} min)`}
+          className={`group absolute inset-0 cursor-pointer transition-opacity duration-500 ${
+            state === "playing" ? "pointer-events-none opacity-0" : "opacity-100"
+          }`}
+        >
+          <Image
+            src={`https://i.ytimg.com/vi/${VSL_YOUTUBE_ID}/maxresdefault.jpg`}
+            alt="Ako si muškarac, pogledaj ovo pre nego što joj kupiš poklon"
+            fill
+            priority
+            sizes="(max-width: 768px) 100vw, 768px"
+            className={`pk-kenburns object-cover ${state === "poster" ? "" : "[animation-play-state:paused]"}`}
+          />
+          <span className="absolute inset-0 bg-black/0 transition-colors duration-300 group-hover:bg-black/10" />
+          <span
+            className="glow-halo absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full metal shadow-xl transition-transform duration-300 group-hover:scale-110 group-active:scale-95 sm:h-[4.5rem] sm:w-[4.5rem]"
+            style={{ "--glow": "var(--accent)" } as CSSProperties}
+            aria-hidden="true"
+          >
+            {state === "poster" && (
+              <>
+                <span className="pk-ping" />
+                <span className="pk-ping" style={{ "--delay": "1.2s" } as CSSProperties} />
+              </>
+            )}
+            {state === "loading"
+              ? <Loader2 size={24} className="animate-spin" />
+              : <Play size={26} className="ml-1" fill="currentColor" />}
+          </span>
+          <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 font-poppins text-[11px] font-semibold text-white backdrop-blur-sm sm:bottom-3.5 sm:right-3.5 sm:text-[12px]">
+            <Play size={10} fill="currentColor" /> {VSL_MINUTES} min
+          </span>
+        </button>
       </div>
     </div>
   );

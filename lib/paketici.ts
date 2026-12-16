@@ -42,10 +42,13 @@ export const DEFAULT_PACKAGE = 6;
 export const GIFT_LOCATION = "novi_sad" as const;
 
 /**
- * Wistia media id of Branka's video ("Ako ne znaš šta tvoja devojka želi…").
- * null until it is recorded - the page then shows a poster without a player.
+ * YouTube id of Branka's video ("Ako si muškarac, za 4 minuta ćeš znati da li
+ * je ovo pravi poklon za nju"). Its own thumbnail is the poster: it already
+ * carries the headline, the logo and "Samo 50 paketića".
  */
-export const VSL_WISTIA_ID: string | null = null;
+export const VSL_YOUTUBE_ID = "uQv08olITWw";
+/** Shown on the poster - how long the video is. */
+export const VSL_MINUTES = 4;
 /** Width ÷ height of that video: 16/9 (wide, podcast format). */
 export const VSL_ASPECT = 16 / 9;
 
@@ -277,6 +280,8 @@ export function formatGiftCode(code: string): string {
 /** The voucher page and its QR image (relative - prefix SITE_URL for emails). */
 export const voucherPath = (code: string) => `/poklon/${code}`;
 export const voucherQrPath = (code: string) => `/poklon/${code}/qr`;
+/** The ticket alone with "Sačuvaj kartu" - the buyer's email links here. */
+export const voucherTicketPath = (code: string) => `/poklon/${code}/karta`;
 /** The gift card picture (lib/server/giftCard.tsx); `download` asks the browser to save it. */
 export const voucherImagePath = (code: string, download = false) =>
   `/poklon/${code}/slika${download ? "?preuzmi=1" : ""}`;
@@ -294,17 +299,15 @@ export function firstWord(name: string): string {
   return name.trim().split(/\s+/)[0] ?? "";
 }
 
+/** "luka" → "Luka", "ana marija" → "Ana Marija" - names as the buyer typed them, capitalised. */
+export function displayName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").replace(/(^|[\s-])(\p{Ll})/gu, (_, sep: string, ch: string) => sep + ch.toLocaleUpperCase("sr"));
+}
+
 /** "Marko ti je poklonio" - without a name, "Stigao ti je". */
 export function giftFromLine(name: string | null | undefined, female: boolean): string {
   const n = (name ?? "").trim();
   return n ? `${n} ti je ${female ? "poklonila" : "poklonio"}` : "Stigao ti je";
-}
-
-/** The box's contents in two lines: "Noge + Intima" / "6 tretmana laserske epilacije". */
-export function giftContents(mode: GiftMode, total: number, regions: string[], sessions: number | null): { what: string; sub: string } {
-  return mode === "iznos"
-    ? { what: formatRsd(total), sub: "za laserske tretmane po izboru" }
-    : { what: regions.join(" + "), sub: `${sessions ?? ""} ${treatmentsWord(sessions ?? 0)} laserske epilacije` };
 }
 
 // ── Words ─────────────────────────────────────────────────────────────────────
@@ -332,12 +335,6 @@ export const DELIVERY_LABEL: Record<Delivery, string> = {
   novi_sad: "Dostava na adresu u Novom Sadu",
   posta: "Dostava poštom (van Novog Sada)",
   studio: "Lično preuzimanje u studiju",
-};
-
-export const OCCASION_LABEL: Record<Occasion, string> = {
-  nova_godina: "Srećna Nova godina",
-  rodjendan: "Happy Birthday",
-  bez: "Bez stikera",
 };
 
 export const PAYMENT_LABEL: Record<Payment, string> = {

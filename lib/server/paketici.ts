@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchPriceRows, PriceBook } from "@/lib/prices";
 import { parseGiftPromo } from "@/lib/giftPromo";
 import {
-  GIFT_LOCATION, VERSION_GENDER, firstWord, type GiftCatalog, type GiftMode, type GiftService, type GiftVersion,
+  GIFT_LOCATION, VERSION_GENDER, displayName, firstWord, type GiftCatalog, type GiftMode, type GiftService, type GiftVersion,
 } from "@/lib/paketici";
 
 /** Every active treatment of both lists at today's Novi Sad price; null if the read failed. */
@@ -81,15 +81,35 @@ function belgradeNow(): string {
   return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
 }
 
-/**
- * One box by its code. Service role: gift_orders is admin-only, the code is
- * the key. null = no such box; "error" = the read failed.
- */
-export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null | "error"> {
+/** Service role: gift_orders is admin-only, a code is the key. null without the env. */
+function serviceDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return "error";
-  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+/**
+ * The box a printed card (/k/<card>) was bound to while packing - its code.
+ * null = the card is not bound to any box; "error" = the read failed.
+ */
+export async function findGiftByCard(card: string): Promise<{ code: string } | null | "error"> {
+  const db = serviceDb();
+  if (!db) return "error";
+  const { data, error } = await db.from("gift_orders").select("code").eq("card_code", card).maybeSingle();
+  if (error) {
+    console.error("[kartica] card not read:", error.message);
+    return "error";
+  }
+  return data ? { code: String(data.code) } : null;
+}
+
+/**
+ * One box by its code. null = no such box; "error" = the read failed.
+ */
+export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null | "error"> {
+  const db = serviceDb();
+  if (!db) return "error";
   const { data, error } = await db
     .from("gift_orders")
     .select("order_no, code, version, mode, sessions, regions, region_ids, bonus, bonus_ids, total, dedication, status, customer_name, from_name, from_female")
@@ -148,7 +168,7 @@ export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null 
     total: Number(r.total),
     dedication: String(r.dedication ?? ""),
     cancelled: r.status === "otkazana",
-    fromName: (typeof r.from_name === "string" && r.from_name.trim()) || firstWord(String(r.customer_name ?? "")),
+    fromName: displayName((typeof r.from_name === "string" && r.from_name.trim()) || firstWord(String(r.customer_name ?? ""))),
     fromFemale: r.from_female === true,
     sessionsLeft: isAmount || regionIds.length === 0 ? 0 : Math.max(0, (sessions ?? 0) - sessionsUsed),
     balance: isAmount ? Math.max(0, Number(r.total) - amountUsed) : 0,

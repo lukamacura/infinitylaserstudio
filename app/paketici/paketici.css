@@ -17,22 +17,244 @@
 }
 
 /* The landing is exactly one screen tall: `svh` is the height with the
-   browser's bars showing, so nothing ever hides under them. Below 560px
-   (a phone on its side) it may scroll. */
+   browser's bars showing, so nothing ever hides under them. Below 540px
+   (a phone on its side) it may scroll; an iPhone SE in Safari (~548px) fits. */
 .pk-screen {
   height: 100vh;
   height: 100svh;
-  min-height: 560px;
+  min-height: 540px;
 }
 
 /* The video's height budget: the screen minus the fairy lights, logo,
-   headline, subheadline and button around it (~390px on phones, ~450px with
+   headline, subheadline and button around it (~405px on phones, ~460px with
    the larger desktop type). VslFrame turns it into a max width for its 16:9
    frame, so a short screen gets a smaller video instead of a scroll. */
-.pk-vsl { --vsl-h: max(170px, calc(100svh - 390px)); }
+.pk-vsl { --vsl-h: max(170px, calc(100svh - 405px)); }
 
 @media (min-width: 64rem) {
-  .pk-vsl { --vsl-h: max(240px, calc(100svh - 450px)); }
+  .pk-vsl { --vsl-h: max(240px, calc(100svh - 460px)); }
+}
+
+/* ── The first screen coming in ───────────────────────────────────────────────
+   Logo, headline, video and button rise in one after another (`--in` is each
+   one's delay, set in page.tsx / VslFrame / LandingCta). Short and early, so
+   the video's thumbnail - the largest paint - is on screen within ~0.5 s. */
+@keyframes pkIn {
+  from { opacity: 0; transform: translateY(18px); }
+}
+
+@keyframes pkInPop {
+  from { opacity: 0; transform: translateY(14px) scale(0.86); }
+  60%  { opacity: 1; transform: translateY(-2px) scale(1.03); }
+}
+
+@keyframes pkInZoom {
+  from { opacity: 0; transform: translateY(16px) scale(0.94); }
+}
+
+.pk-in      { animation: pkIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) var(--in, 0s) both; }
+.pk-in-pop  { animation: pkInPop 0.8s cubic-bezier(0.22, 1, 0.36, 1) var(--in, 0s) both; }
+.pk-in-zoom { animation: pkInZoom 0.8s cubic-bezier(0.22, 1, 0.36, 1) var(--in, 0s) both; }
+
+/* A warm spotlight behind the headline and the video, breathing slowly. */
+.pk-spot {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(140vw, 900px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%);
+  animation: pkGlow 6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* "joj kupiš?": the gold words, with a glint crossing them now and then. The
+   glint is a second gradient clipped to the same text; only it moves, and
+   it sits still (off the words) for most of the loop. */
+/* Doubled class: outranks .metal-text (globals.css) whatever the load order. */
+.pk-shine-text.metal-text {
+  background-image:
+    linear-gradient(105deg, transparent 42%, rgba(255, 250, 235, 0.95) 50%, transparent 58%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 75%, #fff) 0%, var(--accent) 45%, var(--accent-deep) 100%);
+  background-size: 250% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  background-position: 150% 0, 0 0;
+  animation: pkTextShine 5.5s ease-in-out 1.1s infinite;
+}
+
+@keyframes pkTextShine {
+  0%        { background-position: 150% 0, 0 0; }
+  28%, 100% { background-position: -50% 0, 0 0; }
+}
+
+/* The countdown's snowflake turns slowly. */
+@keyframes pkSpin { to { rotate: 360deg; } }
+.pk-spin { animation: pkSpin 10s linear infinite; }
+
+/* "još X": a live dot sending out a soft ping. */
+@keyframes pkLive {
+  0%       { opacity: 0.7; transform: scale(1); }
+  80%, 100% { opacity: 0; transform: scale(2.6); }
+}
+.pk-live { animation: pkLive 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
+
+/* ── The video frame ──────────────────────────────────────────────────────────
+   A light runs around the edge: a conic gradient spinning under the frame,
+   seen only through the 2px between the frame and this ring. Only `rotate`
+   moves, so it stays on the compositor. 130% of the width covers the 16:9
+   frame's corners at every angle. */
+.pk-vsl-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 20px;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.pk-vsl-ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 130%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 230deg,
+    color-mix(in srgb, var(--accent) 70%, transparent) 300deg,
+    #FFF4DA 350deg,
+    transparent 360deg
+  );
+  animation: pkSpin 4.5s linear infinite;
+}
+
+/* The thumbnail drifts in slowly while it waits for a tap. */
+@keyframes pkKenBurns {
+  from { transform: scale(1); }
+  to   { transform: scale(1.07); }
+}
+.pk-kenburns { animation: pkKenBurns 12s ease-in-out infinite alternate; }
+
+/* Rings spreading from the play button. */
+@keyframes pkPing {
+  0%   { opacity: 0.8; transform: scale(1); }
+  100% { opacity: 0; transform: scale(2); }
+}
+
+.pk-ping {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid var(--accent-soft);
+  pointer-events: none;
+  animation: pkPing 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) var(--delay, 0s) infinite;
+}
+
+/* ── The button (LandingCta) ──────────────────────────────────────────────────
+   Shines on one beat, every 2.6 s: the light sweeps across, the glow under
+   it flares, a ring spreads out, the gift wiggles, sparkles pop at the
+   corners. Every part reads the same `--cta-t`, so they stay in step. The
+   glow is painted once and only its opacity moves - no box-shadow
+   animation, so it stays smooth on mid-range phones. */
+.pk-cta { --cta-t: 2.6s; }
+
+.pk-cta-btn {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.14),
+    0 14px 30px -12px rgba(0, 0, 0, 0.7);
+}
+
+.pk-cta-aura {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent-soft) 55%, transparent),
+    0 0 22px 2px color-mix(in srgb, var(--accent) 70%, transparent),
+    0 8px 46px 8px color-mix(in srgb, var(--accent) 40%, transparent);
+  animation: pkCtaAura var(--cta-t) ease-in-out infinite;
+  will-change: opacity;
+}
+
+@keyframes pkCtaAura {
+  0%, 100% { opacity: 0.45; }
+  22%      { opacity: 1; }
+  55%      { opacity: 0.6; }
+}
+
+.pk-cta-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid var(--accent-soft);
+  opacity: 0;
+  pointer-events: none;
+  animation: pkCtaRing var(--cta-t) cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+
+/* Wider than tall, so the ring spreads ~12px on every side of the pill. */
+@keyframes pkCtaRing {
+  0%, 8%    { opacity: 0;    transform: scale(1, 1); }
+  14%       { opacity: 0.85; }
+  62%, 100% { opacity: 0;    transform: scale(1.07, 1.45); }
+}
+
+.pk-cta-shine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.8), transparent);
+  transform: translateX(-160%) skewX(-20deg);
+  animation: pkCtaShine var(--cta-t) cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+/* One `transform`, not `translate` beside a skew: the CSS build folds a
+   static `translate` into `transform`, which would move the light twice. */
+@keyframes pkCtaShine {
+  0%        { transform: translateX(-160%) skewX(-20deg); }
+  38%, 100% { transform: translateX(340%) skewX(-20deg); }
+}
+
+.pk-cta-gift {
+  transform-origin: 50% 70%;
+  animation: pkCtaGift var(--cta-t) ease-in-out infinite;
+}
+
+@keyframes pkCtaGift {
+  0%, 8%, 42%, 100% { rotate: 0deg;   scale: 1; }
+  16%               { rotate: -14deg; scale: 1.15; }
+  25%               { rotate: 10deg;  scale: 1.15; }
+  33%               { rotate: -4deg;  scale: 1.05; }
+}
+
+.pk-cta-arrow { animation: pkCtaArrow var(--cta-t) ease-in-out infinite; }
+
+@keyframes pkCtaArrow {
+  0%, 14%, 46%, 100% { translate: 0 0; }
+  28%                { translate: 4px 0; }
+}
+
+/* The right one pops as the light leaves the button; the left one
+   (`--delay`, LandingCta) as it enters. */
+.pk-cta-star {
+  z-index: 1;
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgba(255, 236, 190, 0.95));
+  animation: pkCtaStar var(--cta-t) ease-out var(--delay, 0s) infinite;
+}
+
+@keyframes pkCtaStar {
+  0%, 20%, 56%, 100% { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  34%                { opacity: 1; transform: scale(1) rotate(90deg); }
 }
 
 /* ── Snow ─────────────────────────────────────────────────────────────────────
@@ -385,12 +607,25 @@
 }
 .pk-reveal > :not(.pk-confetti) { animation: pkRise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
+/* ── The ticket after an order: printed in, top to bottom ─────────────────── */
+@keyframes pkPrint {
+  from { opacity: 0.4; clip-path: inset(0 0 100% 0 round 1rem); transform: translateY(-14px); }
+  to   { opacity: 1; clip-path: inset(0 0 0 0 round 1rem); transform: none; }
+}
+.pk-ticket-in { animation: pkPrint 0.9s cubic-bezier(0.25, 0.9, 0.3, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
+  .pk-ticket-in { animation: none !important; }
   .pk-snow { display: none; }
   .pk-twinkle, .pk-bokeh, .pk-box-lid, .pk-box-spill, .pk-box-float,
   .pk-won, .pk-confetti, .pk-step-fwd, .pk-step-back, .pk-ornament,
   .pk-unwrap, .pk-reveal > * { animation: none !important; }
   .pk-bulb::after { animation: none; opacity: 0.75; }
   .pk-confetti { display: none; }
+  .pk-in, .pk-in-pop, .pk-in-zoom, .pk-spot, .pk-shine-text, .pk-spin,
+  .pk-kenburns, .pk-cta-gift, .pk-cta-arrow { animation: none !important; }
+  .pk-cta-aura { animation: none; opacity: 0.8; }
+  .pk-live, .pk-ping, .pk-cta-ring, .pk-cta-shine, .pk-cta-star,
+  .pk-vsl-ring::before { display: none; }
   .pk-sheet { transition: opacity 0.2s linear; }
 }

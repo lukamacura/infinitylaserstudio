@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "kartice": "node scripts/kartice-qr.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.97.0",

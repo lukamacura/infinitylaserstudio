@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
     qualities: [65, 70, 75],
     minimumCacheTTL: 60 * 60 * 24 * 365,
+    // The video's poster on /paketici is its YouTube thumbnail.
+    remotePatterns: [{ protocol: "https", hostname: "i.ytimg.com", pathname: "/vi/**" }],
   },
   experimental: {
     optimizePackageImports: ["framer-motion", "lucide-react"],

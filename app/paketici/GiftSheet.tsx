@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import { OCCASION_LABEL, formatNumber, type Delivery, type GiftMode, type GiftQuote, type GiftVersion, type Occasion, type Payment } from "@/lib/paketici";
+import { formatNumber, type Delivery, type GiftMode, type GiftQuote, type GiftVersion, type Payment } from "@/lib/paketici";
 
 /** Place in the writing order (`--w`, see `.notes-*` in globals.css). */
 function write(i: number): CSSProperties {
@@ -27,7 +27,6 @@ export interface GiftSheetProps {
   name: string;
   phone: string;
   dedication: string;
-  occasion: Occasion;
   payment: Payment;
 }
 
@@ -57,7 +56,6 @@ export default function GiftSheet(p: GiftSheetProps) {
     { label: "Za", value: p.version === "zenska" ? "nju" : "njega" },
     { label: "Stiže", value: where },
     { label: "Kontakt", value: first ? `${first}, ${p.phone.trim()}` : p.phone.trim() },
-    { label: "Stiker", value: OCCASION_LABEL[p.occasion] },
     { label: "Plaćanje", value: p.payment === "kartica" ? "karticom" : p.delivery === "studio" ? "u studiju" : "pouzećem" },
   ];
 
@@ -70,7 +68,7 @@ export default function GiftSheet(p: GiftSheetProps) {
     { text: voucher, muted: false },
     ...(p.mode === "iznos" ? [{ text: `${p.version === "zenska" ? "ona" : "on"} bira tretmane`, muted: true }] : []),
     {
-      text: p.version === "zenska" ? "kutija: meda, Ferrero, Raffaello, kolačić sreće, brijač" : "kutija sa plavom mašnom",
+      text: p.version === "zenska" ? "kutija: meda, Ferrero, Raffaello, kolačić sreće, brijač" : "premium kutija",
       muted: true,
     },
   ];

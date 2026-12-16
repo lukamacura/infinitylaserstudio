@@ -43,3 +43,6 @@ next-env.d.ts
 
 # source photos - kept locally, never deployed
 /_originals
+
+# printed gift-box cards (npm run kartice) - a bound card opens a gift, never commit
+/kartice-qr

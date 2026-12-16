@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { Caveat } from "next/font/google";
-import { CalendarDays, Check, Gift, Phone } from "lucide-react";
+import { CalendarDays, Check, Gift } from "lucide-react";
 import "../../paketici/paketici.css";
 import Garland from "../../paketici/Garland";
 import Snow from "../../paketici/Snow";
@@ -10,11 +10,11 @@ import GiftReveal from "../GiftReveal";
 import PasswordGate from "../../paketici/PasswordGate";
 import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import SaveGiftImage from "../SaveGiftImage";
+import GiftNotice from "../GiftNotice";
 import { loadGiftVoucher, type GiftVoucher } from "@/lib/server/paketici";
-import { formatGiftCode, formatRsd, giftFromLine, normalizeGiftCode, treatmentsWord } from "@/lib/paketici";
+import { formatRsd, giftFromLine, normalizeGiftCode, treatmentsWord } from "@/lib/paketici";
 import { getLocation, isLocationId } from "@/lib/locations";
 import { giftBookingPath } from "@/lib/giftPromo";
-import { PHONE_DISPLAY, PHONE_LINK } from "@/lib/email/layout";
 
 /**
  * A gift box's voucher - where its QR leads (/poklon/<code>). The one who got
@@ -55,9 +55,9 @@ export default async function VoucherPage({ params, searchParams }: {
       {/* Below the site's navbar */}
       <Garland className="top-[72px]!" />
       {voucher === "error" ? (
-        <Notice title="Paketić se trenutno ne učitava" text="Pokušaj ponovo za par minuta." />
+        <GiftNotice title="Paketić se trenutno ne učitava" text="Pokušaj ponovo za par minuta." />
       ) : voucher === null ? (
-        <Notice title="Ovaj kod ne postoji" text="Proveri da li je skeniran ceo kod ili nas pozovi." />
+        <GiftNotice title="Ovaj kod ne postoji" text="Proveri da li je skeniran ceo kod ili nas pozovi." />
       ) : (
         <Voucher v={voucher} />
       )}
@@ -74,7 +74,7 @@ export default async function VoucherPage({ params, searchParams }: {
  * What is left only shows once something was used - before, it is just the box.
  */
 function Voucher({ v }: { v: GiftVoucher }) {
-  if (v.cancelled) return <Notice title="Ovaj paketić više ne važi" text="Za sva pitanja tu smo na telefonu." />;
+  if (v.cancelled) return <GiftNotice title="Ovaj paketić više ne važi" text="Za sva pitanja tu smo na telefonu." />;
 
   const forHer = v.version === "zenska";
   const isAmount = v.mode === "iznos";
@@ -99,7 +99,7 @@ function Voucher({ v }: { v: GiftVoucher }) {
       // In use: straight to the facts - the unwrapping was the first time.
       startOpen={started}
     >
-      <h1 className="mt-2 text-center font-playfair text-[1.6rem] leading-tight text-foreground">
+      <h1 className="mt-2 text-balance text-center font-playfair text-[1.6rem] leading-tight text-foreground">
         {fromLine} <span className="metal-text pk-glow-text">Infinity paketić</span>
       </h1>
 
@@ -182,20 +182,15 @@ function Voucher({ v }: { v: GiftVoucher }) {
         </>
       )}
 
-      {/* Quieter: the picture to keep, and booking by phone */}
-      {anyLeft && <SaveGiftImage code={v.code} quiet className="mt-5" />}
-      <p className="mt-5 text-center font-poppins text-[13px] leading-relaxed text-foreground/50">
-        {anyLeft ? "Radije telefonom? Pozovi " : "Pitanja? "}
-        <a href={`tel:${PHONE_LINK}`} className="inline-flex items-center gap-1 font-semibold text-foreground/75 underline underline-offset-2">
-          <Phone size={13} /> {PHONE_DISPLAY}
-        </a>
-        {anyLeft && (
-          <>
-            <br />
-            i reci kod <span data-clarity-mask="true" className="font-mono font-semibold tracking-[0.12em] text-foreground/75">{formatGiftCode(v.code)}</span>
-          </>
-        )}
-      </p>
+      {/* Quieter: the ticket to keep - its QR always leads back here */}
+      {anyLeft && (
+        <>
+          <SaveGiftImage code={v.code} quiet className="mt-5" />
+          <p className="mt-1 text-center font-poppins text-[12px] text-foreground/45">
+            Sa njom se uvek vraćaš ovde i vidiš koliko ti je ostalo.
+          </p>
+        </>
+      )}
     </GiftReveal>
   );
 }
@@ -278,19 +273,4 @@ function visitDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return `${DAYS[day]}, ${d}. ${MONTHS[m - 1]}`;
-}
-
-function Notice({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="mt-10 w-full max-w-sm text-center">
-      <span className="glow-halo relative mx-auto flex h-14 w-14 items-center justify-center rounded-full metal" style={{ "--glow": "var(--accent)" } as CSSProperties}>
-        <Gift size={22} />
-      </span>
-      <h1 className="mt-4 font-playfair text-[1.75rem] leading-tight text-foreground">{title}</h1>
-      <p className="mt-2 font-poppins text-[14px] text-foreground/60">{text}</p>
-      <a href={`tel:${PHONE_LINK}`} className="mt-5 inline-flex items-center gap-2 font-poppins text-[15px] text-accent">
-        <Phone size={16} /> {PHONE_DISPLAY}
-      </a>
-    </div>
-  );
 }

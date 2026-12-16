@@ -1,9 +1,12 @@
 /**
- * The gift card picture: "Marko ti je poklonio Infinity paketić", what is in
- * the box, the dedication and a large QR - one PNG (1080×1350, a phone's
- * portrait) to save, send or print. Served at /poklon/<code>/slika and put
- * into the buyer's email, so the QR never depends on the email loading an
- * image from the site. Server-only.
+ * The gift ticket: a minimal cinema-style ticket - "Infinity paketić" on the
+ * top, a tear line with notches, and on the stub one large QR with one line:
+ * "Skeniraj i otvori poklon". No number, no name, no contents: who it is from
+ * and what is inside are revealed on the page the QR opens (/poklon/<code>).
+ * One PNG (1080×1350, a phone's portrait) to save, send or print - the box
+ * also holds a printed card that opens the same page (/k/<card>). Served at /poklon/<code>/slika and put into the
+ * buyer's email, so the QR never depends on the email loading an image from
+ * the site. Server-only.
  *
  * Fonts: Poppins and DM Serif Display as TTF in lib/server/fonts (OFL) - the
  * site's woff2 files can't be read by the image renderer. They are traced into
@@ -14,25 +17,22 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import qrcode from "qrcode-generator";
 import { SITE_URL } from "@/lib/seo";
-import { formatGiftCode, giftFromLine, voucherPath } from "@/lib/paketici";
+import { voucherPath } from "@/lib/paketici";
+import { SPARKLE } from "@/app/paketici/GiftBox";
 
 export interface GiftCardData {
   code: string;
-  orderNo: number;
-  /** Who it is from - null: "Stigao ti je". */
-  fromName: string | null;
-  fromFemale: boolean;
-  /** "Noge + Intima" / "50.000 RSD" */
-  what: string;
-  /** "6 tretmana laserske epilacije" */
-  sub: string;
-  /** The free treatment ("Nausnice"); null without one. */
-  bonus: string | null;
-  dedication: string;
 }
 
 export const CARD_WIDTH = 1080;
 export const CARD_HEIGHT = 1350;
+
+/** Behind the ticket - the notches are cut in this colour, so it stays flat where they are. */
+const NIGHT = "#170E1B";
+const PAPER = "#FBF6EC";
+const INK = "#2A1D12";
+const GOLD = "#9C7535";
+const GOLD_LINE = "rgba(156,117,53,0.42)";
 
 type CardFont = { name: string; data: Buffer; weight: 400 | 600; style: "normal" };
 let fontsPromise: Promise<CardFont[]> | null = null;
@@ -71,25 +71,29 @@ function qrImage(code: string, max: number): { src: string; px: number } {
   const size = n + quiet * 2;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">` +
-    `<rect width="${size}" height="${size}" fill="#FFFFFF"/><path d="${d}" fill="#22150C"/></svg>`;
+    `<rect width="${size}" height="${size}" fill="${PAPER}"/><path d="${d}" fill="#22150C"/></svg>`;
   return {
     src: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
     px: Math.floor(max / size) * size,
   };
 }
 
-/** One line, at most `max` characters - the card has room for about three lines. */
-function clip(text: string, max: number): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
-}
+const sparkleSrc = `data:image/svg+xml;base64,${Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -12 24 24"><path d="${SPARKLE}" fill="#F1DCAE"/></svg>`,
+).toString("base64")}`;
+
+/** Gold sparkles on the night around the ticket. */
+const SPARKLES = [
+  { left: 58, top: 96, size: 34, opacity: 0.9 },
+  { left: 1000, top: 150, size: 22, opacity: 0.7 },
+  { left: 40, top: 1180, size: 22, opacity: 0.6 },
+  { left: 990, top: 1230, size: 36, opacity: 0.85 },
+];
 
 /** The picture as a response - pass headers to name the file or cache it. */
 export async function renderGiftCard(d: GiftCardData, headers?: Record<string, string>): Promise<ImageResponse> {
   const fonts = await loadFonts();
-  const dedication = clip(d.dedication, 140);
-  const whatSize = d.what.length > 34 ? 42 : d.what.length > 22 ? 50 : 60;
-  const qr = qrImage(d.code, 290);
+  const qr = qrImage(d.code, 600);
 
   return new ImageResponse(
     (
@@ -98,85 +102,81 @@ export async function renderGiftCard(d: GiftCardData, headers?: Record<string, s
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          padding: "56px 70px",
-          background: "linear-gradient(165deg, #2B1C31 0%, #180F1D 55%, #110A14 100%)",
+          background: NIGHT,
           fontFamily: "Poppins",
         }}
       >
-        {/* Warm light behind the greeting */}
+        {/* Warm light above the ticket */}
         <div
           style={{
             position: "absolute",
-            top: -260,
-            left: 190,
-            width: 700,
-            height: 700,
-            borderRadius: 700,
+            top: -380,
+            left: 140,
+            width: 800,
+            height: 800,
+            borderRadius: 800,
             display: "flex",
-            background: "radial-gradient(circle, rgba(217,180,111,0.30) 0%, rgba(217,180,111,0) 70%)",
+            background: "radial-gradient(circle, rgba(217,180,111,0.24) 0%, rgba(217,180,111,0) 68%)",
           }}
         />
+        {SPARKLES.map((s, i) => (
+          // eslint-disable-next-line @next/next/no-img-element -- drawn by the image renderer, not a page
+          <img key={i} src={sparkleSrc} width={s.size} height={s.size} alt="" style={{ position: "absolute", left: s.left, top: s.top, opacity: s.opacity }} />
+        ))}
 
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-          <div style={{ display: "flex", fontSize: 22, fontWeight: 600, letterSpacing: 8, color: "#D9B46F" }}>
-            INFINITY LASER STUDIO
-          </div>
-          <div style={{ display: "flex", marginTop: 34, fontFamily: "DM Serif", fontSize: 60, color: "#F6EBDD", textAlign: "center" }}>
-            {giftFromLine(d.fromName, d.fromFemale)}
-          </div>
-          <div style={{ display: "flex", fontFamily: "DM Serif", fontSize: 100, lineHeight: 1.05, color: "#E8C98A" }}>
-            Infinity paketić
-          </div>
-        </div>
-
-        {/* The voucher itself, on paper */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            marginTop: 64,
-            width: 940,
-            padding: "40px 56px 44px",
-            borderRadius: 40,
-            background: "#FBF6EC",
-            boxShadow: "0 30px 80px rgba(0,0,0,0.45)",
-          }}
-        >
-          <div style={{ display: "flex", fontSize: 20, fontWeight: 600, letterSpacing: 6, color: "#9C7535" }}>
-            {`PAKETIĆ BR. ${d.orderNo}`}
-          </div>
-          <div style={{ display: "flex", marginTop: 16, fontFamily: "DM Serif", fontSize: whatSize, lineHeight: 1.1, color: "#2A1D12", textAlign: "center" }}>
-            {d.what}
-          </div>
-          <div style={{ display: "flex", marginTop: 8, fontSize: 26, color: "#6F5A45" }}>{d.sub}</div>
-          {d.bonus && (
-            <div style={{ display: "flex", marginTop: 18, padding: "10px 26px", borderRadius: 999, background: "#EFE2C6", color: "#7A5A26", fontSize: 24, fontWeight: 600 }}>
-              {`+ ${d.bonus.toLowerCase()} gratis`}
-            </div>
-          )}
-          {dedication && (
-            <div style={{ display: "flex", marginTop: 24, maxWidth: 780, fontFamily: "DM Serif", fontSize: 32, lineHeight: 1.25, color: "#3B2A1A", textAlign: "center" }}>
-              {`„${dedication}“`}
-            </div>
-          )}
-
-          <div style={{ display: "flex", width: "100%", marginTop: 30, borderTop: "3px dashed rgba(156,117,53,0.35)" }} />
-
-          <div style={{ display: "flex", alignItems: "center", width: "100%", marginTop: 30 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- drawn by the image renderer, not a page */}
-            <img src={qr.src} width={qr.px} height={qr.px} alt="" style={{ borderRadius: 14 }} />
-            <div style={{ display: "flex", flexDirection: "column", marginLeft: 40, flex: 1 }}>
-              <div style={{ display: "flex", fontSize: 38, fontWeight: 600, letterSpacing: 4, color: "#22150C" }}>
-                {formatGiftCode(d.code)}
+        {/* The ticket */}
+        <div style={{ display: "flex", flexDirection: "column", width: 860, boxShadow: "0 40px 90px rgba(0,0,0,0.5)", borderRadius: 40 }}>
+          {/* Top: the name of the gift */}
+          <div style={{ display: "flex", padding: "26px 26px 0", background: PAPER, borderTopLeftRadius: 40, borderTopRightRadius: 40 }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                width: "100%",
+                padding: "40px 40px 34px",
+                border: `2px solid ${GOLD_LINE}`,
+                borderBottomWidth: 0,
+                borderTopLeftRadius: 24,
+                borderTopRightRadius: 24,
+              }}
+            >
+              <div style={{ display: "flex", fontSize: 17, fontWeight: 600, letterSpacing: 7, color: GOLD }}>INFINITY LASER STUDIO</div>
+              <div style={{ display: "flex", marginTop: 14, fontFamily: "DM Serif", fontSize: 84, lineHeight: 1.05, color: INK }}>
+                Infinity<span style={{ marginLeft: 22, color: "#A8792F" }}>paketić</span>
               </div>
-              <div style={{ display: "flex", marginTop: 12, fontSize: 26, lineHeight: 1.35, color: "#3B2A1A" }}>
-                Skeniraj kod i zakaži termin - paketić je već uračunat.
+            </div>
+          </div>
+
+          {/* The tear line: notches cut on both sides, dashes between */}
+          <div style={{ display: "flex", position: "relative", height: 64, alignItems: "center", background: PAPER }}>
+            <div style={{ position: "absolute", left: -32, top: 0, width: 64, height: 64, borderRadius: 64, background: NIGHT, display: "flex" }} />
+            <div style={{ position: "absolute", right: -32, top: 0, width: 64, height: 64, borderRadius: 64, background: NIGHT, display: "flex" }} />
+            <div style={{ display: "flex", flex: 1, marginLeft: 52, marginRight: 52, borderTop: `4px dashed ${GOLD_LINE}` }} />
+          </div>
+
+          {/* The stub: the QR, as large as it fits, and the one thing to do with it */}
+          <div style={{ display: "flex", padding: "0 26px 26px", background: PAPER, borderBottomLeftRadius: 40, borderBottomRightRadius: 40 }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                width: "100%",
+                padding: "30px 40px 34px",
+                border: `2px solid ${GOLD_LINE}`,
+                borderTopWidth: 0,
+                borderBottomLeftRadius: 24,
+                borderBottomRightRadius: 24,
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- drawn by the image renderer, not a page */}
+              <img src={qr.src} width={qr.px} height={qr.px} alt="" />
+              <div style={{ display: "flex", marginTop: 18, fontFamily: "DM Serif", fontSize: 50, lineHeight: 1.1, color: INK }}>
+                Skeniraj i otvori poklon
               </div>
-              <div style={{ display: "flex", marginTop: 14, fontSize: 22, color: "#9C7535" }}>infinitylaserstudio.com</div>
             </div>
           </div>
         </div>

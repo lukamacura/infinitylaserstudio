@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
-  CARD_PAYMENTS_ON, FROM_NAME_MAX, describeGift, firstWord, giftContents, normalizeGiftCode, quoteGift,
+  CARD_PAYMENTS_ON, FROM_NAME_MAX, describeGift, displayName, firstWord, normalizeGiftCode, quoteGift,
   voucherImageName, voucherPath,
   type Delivery, type GiftMode, type GiftVersion, type Occasion, type Payment,
 } from "@/lib/paketici";
@@ -36,7 +36,6 @@ export async function GET() {
 const VERSIONS: GiftVersion[] = ["zenska", "muska"];
 const MODES: GiftMode[] = ["iznos", "regije", "paket"];
 const DELIVERIES: Delivery[] = ["novi_sad", "posta", "studio"];
-const OCCASIONS: Occasion[] = ["nova_godina", "rodjendan", "bez"];
 const PAYMENTS: Payment[] = ["pouzece", "kartica"];
 
 function oneOf<T extends string>(v: unknown, list: T[]): T | null {
@@ -86,12 +85,13 @@ export async function POST(req: NextRequest) {
   const version = oneOf(b.version, VERSIONS);
   const mode = oneOf(b.mode, MODES);
   const delivery = oneOf(b.delivery, DELIVERIES);
-  const occasion = oneOf(b.occasion, OCCASIONS);
+  // The box has no sticker any more (user, 2026-12-16) - only the dedication.
+  // The column stays required in gift_orders, so every order says "bez".
+  const occasion: Occasion = "bez";
   const payment = oneOf(b.payment, PAYMENTS);
   if (!version) return bad("version");
   if (!mode) return bad("mode");
   if (!delivery) return bad("delivery");
-  if (!occasion) return bad("occasion");
   if (!payment || (payment === "kartica" && !CARD_PAYMENTS_ON)) return bad("payment");
 
   const name = text(b.name, 120);
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
   // Required: the QR code and the order reach the buyer only by email.
   if (!email || !EMAIL_RE.test(email)) return bad("email");
   if (address === null || city === null || postal === null || note === null || dedication === null || fromName === null) return bad("body");
-  const signedBy = fromName || firstWord(name);
+  const signedBy = displayName(fromName || firstWord(name));
   if (delivery !== "studio" && address.length < 3) return bad("address");
   if (delivery === "posta" && (city.length < 2 || postal.length < 4)) return bad(city.length < 2 ? "city" : "postal_code");
 
@@ -183,18 +183,14 @@ export async function POST(req: NextRequest) {
   // sending take a second or two, and the order is already saved - a failed
   // email must not hold up the order or look like it failed.
   after(async () => {
-    // The gift card picture goes into the email itself, so its QR shows without
+    // The gift ticket goes into the email itself, so its QR shows without
     // loading anything from the site. If it can't be drawn, the email still goes
     // out - with the QR from the site instead.
     const CARD_CID = "infinity-paketic";
     let card: Buffer | null = null;
     if (code) {
       try {
-        const { what, sub } = giftContents(mode, quote.total, quote.regions, quote.sessions);
-        card = await giftCardPng({
-          code, orderNo, fromName: signedBy, fromFemale, what, sub,
-          bonus: quote.bonus?.label ?? null, dedication,
-        });
+        card = await giftCardPng({ code });
       } catch (err) {
         console.error(`[paketici] gift card not drawn for order ${orderNo}:`, err);
       }

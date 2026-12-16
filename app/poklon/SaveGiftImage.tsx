@@ -4,16 +4,22 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from
 import { Download } from "lucide-react";
 import { voucherImageName, voucherImagePath } from "@/lib/paketici";
 
+/** iPhone / iPad - also an iPad that says it is a Mac. */
+function isIOS(): boolean {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
 /**
- * "Sačuvaj sliku" - the gift card picture (/poklon/<code>/slika) onto the
- * device. On a phone it opens the share sheet, whose "Sačuvaj sliku" puts it
- * in the photos (a plain download would land in Files); elsewhere, and
- * whenever sharing can't be used, the link simply downloads it.
- *
- * The picture is fetched ahead on phones: a share must start right from the
- * tap, and waiting for a download first would lose it.
+ * "Sačuvaj kartu" - the box's ticket (/poklon/<code>/slika) onto the device,
+ * the shortest way each one has:
+ *  - iPhone: the share sheet, whose "Sačuvaj sliku" puts it in Photos (a
+ *    download would land in Files). The picture is fetched ahead, so the
+ *    sheet opens at once - it must start right from the tap.
+ *  - Android and computers: a plain download - one tap, and the phone shows
+ *    it in the gallery (Android's share sheet has no "save").
+ * If sharing can't be used, the picture opens on its own, to be held and saved.
  */
-export default function SaveGiftImage({ code, className = "", label = "Sačuvaj sliku", quiet = false }: {
+export default function SaveGiftImage({ code, className = "", label = "Sačuvaj kartu", quiet = false }: {
   code: string;
   className?: string;
   label?: string;
@@ -21,10 +27,12 @@ export default function SaveGiftImage({ code, className = "", label = "Sačuvaj 
   quiet?: boolean;
 }) {
   const file = useRef<File | null>(null);
+  const ios = useRef(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!window.matchMedia("(pointer: coarse)").matches || typeof navigator.canShare !== "function") return;
+    ios.current = isIOS();
+    if (!ios.current || typeof navigator.canShare !== "function") return;
     let cancelled = false;
     fetch(voucherImagePath(code))
       .then((res) => (res.ok ? res.blob() : null))
@@ -33,22 +41,21 @@ export default function SaveGiftImage({ code, className = "", label = "Sačuvaj 
         const f = new File([blob], voucherImageName(code), { type: "image/png" });
         if (navigator.canShare({ files: [f] })) file.current = f;
       })
-      .catch(() => { /* the link downloads it instead */ });
+      .catch(() => { /* the picture opens instead */ });
     return () => { cancelled = true; };
   }, [code]);
 
   async function onClick(e: MouseEvent<HTMLAnchorElement>) {
-    const f = file.current;
-    if (!f) return; // the link's own download
+    if (!ios.current) return; // the link's own download
     e.preventDefault();
+    const f = file.current;
+    // Not fetched yet (or no sharing): the picture alone - hold it, "Sačuvaj u Fotografije".
+    if (!f) { window.location.href = voucherImagePath(code); return; }
     setSaving(true);
     try {
-      await navigator.share({ files: [f], title: "Infinity paketić" });
+      await navigator.share({ files: [f] });
     } catch (err) {
-      // Closed the sheet - nothing to do. Anything else: download after all.
-      if (!(err instanceof DOMException && err.name === "AbortError")) {
-        window.location.href = voucherImagePath(code, true);
-      }
+      if (!(err instanceof DOMException && err.name === "AbortError")) window.location.href = voucherImagePath(code);
     } finally {
       setSaving(false);
     }
@@ -62,7 +69,7 @@ export default function SaveGiftImage({ code, className = "", label = "Sačuvaj 
       aria-busy={saving}
       className={quiet
         ? `inline-flex items-center justify-center gap-1.5 font-poppins text-[14px] font-semibold text-accent underline underline-offset-4 ${className}`
-        : `glow-halo metal relative inline-flex h-13 items-center justify-center gap-2 rounded-full font-poppins text-[15px] font-semibold tracking-wide ${className}`}
+        : `glow-halo metal relative inline-flex h-14 items-center justify-center gap-2 rounded-full font-poppins text-[15px] font-semibold tracking-widest ${className}`}
       style={quiet ? undefined : ({ "--glow": "var(--accent)" } as CSSProperties)}
     >
       <Download size={quiet ? 15 : 18} /> {label}

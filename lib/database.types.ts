@@ -402,6 +402,69 @@ export type Database = {
         }
         Relationships: []
       }
+      /**
+       * Infinity paketići (sql/paketici.sql + sql/paketici_redeem.sql) - written
+       * by create_gift_order only (app/api/paketici). Admins read and change
+       * status / paid / card_code. What a box has used is counted from reservations.promo_code.
+       */
+      gift_orders: {
+        Row: {
+          id: string
+          order_no: number
+          code: string
+          created_at: string
+          /** nova | potvrdjena | poslata | preuzeta | otkazana */
+          status: string
+          /** zenska | muska */
+          version: string
+          /** iznos | regije | paket */
+          mode: string
+          summary: string
+          sessions: number | null
+          regions: string[]
+          region_ids: string[]
+          bonus: string | null
+          bonus_ids: string[]
+          bonus_value: number | null
+          total: number
+          /** nova_godina | rodjendan | bez */
+          occasion: string
+          dedication: string
+          from_name: string | null
+          from_female: boolean
+          /** novi_sad | posta | studio */
+          delivery: string
+          /** pouzece | kartica */
+          payment: string
+          paid: boolean
+          customer_name: string
+          customer_phone: string
+          customer_email: string | null
+          address: string | null
+          city: string | null
+          postal_code: string | null
+          delivery_note: string | null
+          /** The printed card in the box (/k/<card>), bound while packing - sql/paketici_kartice.sql. */
+          card_code: string | null
+        }
+        Insert: {
+          version: string
+          mode: string
+          summary: string
+          total: number
+          occasion: string
+          delivery: string
+          payment: string
+          customer_name: string
+          customer_phone: string
+        }
+        Update: {
+          status?: string
+          paid?: boolean
+          card_code?: string | null
+        }
+        Relationships: []
+      }
       /** Lista čekanja (sql/waitlist_manual.sql) - written by public_waitlist_join only. */
       waitlist: {
         Row: {

@@ -2470,10 +2470,7 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
                   <>
                     <div className="flex justify-between items-center mt-1.5">
                       <span className="flex items-center gap-2 text-sm sm:text-base font-poppins text-foreground/85 font-semibold">
-                        Plaća paketić
-                        <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-poppins font-semibold text-emerald-300 bg-emerald-400/15 rounded-full px-2 py-0.5">
-                          <Gift size={11} /> br. {voucher.orderNo}
-                        </span>
+                        <Gift size={15} className="text-emerald-300" /> Plaća paketić
                       </span>
                       <span className="text-sm sm:text-base font-poppins font-semibold text-emerald-300">−{formatPrice(voucherCovered)} RSD</span>
                     </div>

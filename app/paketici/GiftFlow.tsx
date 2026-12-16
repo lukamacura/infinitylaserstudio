@@ -11,13 +11,14 @@
  * the tap so the choice is seen lighting up; the rest confirm with the button
  * at the bottom, which shows the running total. The amount is a slider; the
  * treatment count any of 2–8 - under both, the free-treatment track (3 · 6 · 8),
- * whose steps can be tapped. The end screen shows the box's QR code (/poklon/<code>).
+ * whose steps can be tapped. The end screen shows the box's ticket with its QR
+ * code (/poklon/<code>) and what happens next.
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, Check, ChevronRight, Coins, CreditCard, ExternalLink, Gift, Layers, Loader2, Minus,
-  Package, Plus, Sparkles, Store, Truck, Wallet, X,
+  ArrowLeft, Check, ChevronRight, Coins, CreditCard, Download, ExternalLink, Gift, Layers, Loader2, Minus,
+  Package, Plus, ScanLine, Send, Sparkles, Store, Truck, Wallet, X,
 } from "lucide-react";
 import GiftBox from "./GiftBox";
 import GiftSheet from "./GiftSheet";
@@ -29,11 +30,11 @@ import SaveGiftImage from "../poklon/SaveGiftImage";
 import { lockBodyScroll, unlockBodyScroll } from "@/components/booking/shared";
 import {
   AMOUNTS, AMOUNT_EXAMPLES, AMOUNT_TIERS, CARD_PAYMENTS_ON, DEFAULT_AMOUNT, DEFAULT_SESSIONS,
-  FROM_NAME_MAX, GIFT_LIMIT, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, OCCASION_LABEL, PACKAGE_SIZES, POPULAR_PICKS,
-  bonusFor, firstWord, formatGiftCode, formatNumber, formatRsd, giftFromLine, idsByNames, pickableRegions, quoteGift,
+  FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, POPULAR_PICKS,
+  bonusFor, displayName, firstWord, formatGiftCode, formatNumber, formatRsd, giftFromLine, idsByNames, pickableRegions, quoteGift,
   regionsPrice, tierForAmount, tierForSessions, toggleRegion, voucherImagePath, voucherPath,
   type Delivery, type GiftCatalog, type GiftMode, type GiftQuote, type GiftService, type GiftVersion,
-  type Occasion, type Payment, type Tier,
+  type Payment, type Tier,
 } from "@/lib/paketici";
 
 /** What the page offers: a sum, or regions × any count of 2–8 treatments. */
@@ -75,8 +76,6 @@ const QUESTION: Record<Exclude<StepId, "podaci">, string> = {
 const DEDICATION_MAX = 200;
 const STUDIO_ADDRESS = "Miloja Čiplića 51, Novi Sad";
 const CARD_IN = (i: number): CSSProperties => ({ animationDelay: `${Math.min(i, 5) * 60}ms` });
-/** Rough euro hint next to the dinar amount (12.000 RSD ≈ 100 €). */
-const EUR_RATE = 117;
 /** How long a tapped card stays lit before the next step slides in. */
 const TAP_BEAT_MS = 170;
 
@@ -94,10 +93,8 @@ type Errors = Partial<Record<Field, string>>;
 const EMPTY_FORM = { name: "", phone: "", email: "", address: "", city: "", postal_code: "", delivery_note: "", website: "" };
 
 interface Done {
-  orderNo: number;
   /** The box's QR code; null if the server did not send one. */
   code: string | null;
-  remaining: number | null;
   total: number;
   name: string;
   phone: string;
@@ -122,7 +119,6 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
   const [fromName, setFromName] = useState<string | null>(null);
   /** "poklonila" - null: guessed from the box (a men's box is mostly bought by her). */
   const [fromFemale, setFromFemale] = useState<boolean | null>(null);
-  const [occasion, setOccasion] = useState<Occasion>("nova_godina");
   const [payment, setPayment] = useState<Payment>("pouzece");
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -163,7 +159,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
     setStep("za"); setDir("fwd"); setVersion("zenska"); setMode("iznos"); setAmount(DEFAULT_AMOUNT);
     setPicked({ zenska: [], muska: [] }); setSessions(DEFAULT_SESSIONS);
     setDelivery("novi_sad"); setForm(EMPTY_FORM); setErrors({}); setDedication("");
-    setOccasion("nova_godina"); setPayment("pouzece"); setProblem(null); setDone(null);
+    setPayment("pouzece"); setProblem(null); setDone(null);
   }
 
   function close() {
@@ -245,7 +241,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
           region_ids: regionIds,
           sessions,
           expected_total: quote.total,
-          occasion, dedication: dedication.trim(), delivery, payment,
+          dedication: dedication.trim(), delivery, payment,
           ...form,
           from_name: signer.trim(),
           from_female: signerFemale,
@@ -261,9 +257,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
           { eventID: `paketic-${data.order_no}` },
         );
         setDone({
-          orderNo: data.order_no,
           code: typeof data.code === "string" && data.code ? data.code : null,
-          remaining,
           total: data.total,
           name: form.name.trim(),
           phone: form.phone.trim(),
@@ -371,7 +365,10 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
       </>
     );
   } else if (step === "hvala") {
-    footer = <PrimaryButton onClick={close}>ZATVORI</PrimaryButton>;
+    // The one thing to do now: keep the ticket. Closing is the X at the top.
+    footer = done?.code
+      ? <SaveGiftImage code={done.code} label="SAČUVAJ KARTU" className="w-full tracking-widest" />
+      : <PrimaryButton onClick={close}>ZATVORI</PrimaryButton>;
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -475,7 +472,6 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
             {step === "posveta" && (
               <StepDedication
                 dedication={dedication} setDedication={setDedication}
-                occasion={occasion} setOccasion={setOccasion}
                 signer={signer} setSigner={setFromName}
                 signerFemale={signerFemale} setSignerFemale={setFromFemale}
               />
@@ -488,7 +484,6 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
                 delivery={delivery}
                 form={form}
                 dedication={dedication}
-                occasion={occasion}
                 payment={payment}
                 setPayment={setPayment}
                 problem={problem}
@@ -563,19 +558,16 @@ function ChoiceCard({ on, onClick, i, children }: { on: boolean; onClick: () => 
 // ── Steps ─────────────────────────────────────────────────────────────────────
 
 function StepFor({ version, onPick }: { version: GiftVersion; onPick: (v: GiftVersion) => void }) {
-  const cards: { v: GiftVersion; title: string; text: string }[] = [
-    { v: "zenska", title: "Za nju", text: "Zlatna mašna · meda · slatkiši" },
-    { v: "muska", title: "Za njega", text: "Plava mašna · ista premium kutija" },
+  const cards: { v: GiftVersion; title: string }[] = [
+    { v: "zenska", title: "Za nju" },
+    { v: "muska", title: "Za njega" },
   ];
   return (
     <div className="flex flex-col gap-3 pt-1">
       {cards.map((c, i) => (
         <ChoiceCard key={c.v} on={version === c.v} onClick={() => onPick(c.v)} i={i}>
           <GiftBox uid={`za-${c.v}`} ribbon={c.v === "zenska" ? "gold" : "blue"} still className="h-[84px] w-[84px] shrink-0" />
-          <span className="min-w-0">
-            <span className="block font-playfair text-[1.6rem] leading-tight text-foreground">{c.title}</span>
-            <span className="mt-1 block font-poppins text-[13px] leading-snug text-foreground/60">{c.text}</span>
-          </span>
+          <span className="min-w-0 font-playfair text-[1.6rem] leading-tight text-foreground">{c.title}</span>
         </ChoiceCard>
       ))}
     </div>
@@ -682,7 +674,6 @@ function AmountPicker({ version, services, amount, setAmount }: {
         <span className="font-playfair text-[3rem] leading-none text-foreground tabular-nums">{formatNumber(amount)}</span>
         <span className="ml-1.5 font-poppins text-base text-foreground/55">RSD</span>
       </p>
-      <p className="mt-1 text-center font-poppins text-[12px] text-foreground/45">≈ {Math.round(amount / EUR_RATE / 5) * 5} €</p>
 
       <BonusChip
         label={bonusFor(version, tier, services)?.label ?? null}
@@ -978,8 +969,8 @@ function StepDetails({ delivery, form, errors, setField }: {
   );
 }
 
-function StepDedication({ dedication, setDedication, occasion, setOccasion, signer, setSigner, signerFemale, setSignerFemale }: {
-  dedication: string; setDedication: (s: string) => void; occasion: Occasion; setOccasion: (o: Occasion) => void;
+function StepDedication({ dedication, setDedication, signer, setSigner, signerFemale, setSignerFemale }: {
+  dedication: string; setDedication: (s: string) => void;
   signer: string; setSigner: (s: string) => void; signerFemale: boolean; setSignerFemale: (f: boolean) => void;
 }) {
   return (
@@ -1040,33 +1031,13 @@ function StepDedication({ dedication, setDedication, occasion, setOccasion, sign
       />
       <p className="mt-1 text-right font-poppins text-[12px] text-foreground/40 tabular-nums">{dedication.length}/{DEDICATION_MAX}</p>
 
-      <p className="mt-3 font-poppins text-[13px] font-medium text-foreground/70">Stiker na kutiji</p>
-      <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Stiker na kutiji">
-        {(Object.keys(OCCASION_LABEL) as Occasion[]).map((o) => {
-          const on = occasion === o;
-          return (
-            <button
-              key={o}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => setOccasion(o)}
-              className={`rounded-full px-4 h-10 font-poppins text-[14px] transition-colors cursor-pointer ${
-                on ? "metal font-semibold" : "border border-foreground/15 text-foreground/75"
-              }`}
-            >
-              {OCCASION_LABEL[o]}
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
 
-function StepReview({ version, mode, quote, delivery, form, dedication, occasion, payment, setPayment, problem }: {
+function StepReview({ version, mode, quote, delivery, form, dedication, payment, setPayment, problem }: {
   version: GiftVersion; mode: GiftMode; quote: GiftQuote; delivery: Delivery; form: typeof EMPTY_FORM;
-  dedication: string; occasion: Occasion; payment: Payment; setPayment: (p: Payment) => void; problem: string | null;
+  dedication: string; payment: Payment; setPayment: (p: Payment) => void; problem: string | null;
 }) {
   if (!quote.ok) return null;
   return (
@@ -1090,7 +1061,6 @@ function StepReview({ version, mode, quote, delivery, form, dedication, occasion
           name={form.name}
           phone={form.phone}
           dedication={dedication}
-          occasion={occasion}
           payment={payment}
         />
       </div>
@@ -1136,54 +1106,80 @@ function PayOption({ on, onPick, Icon, title, text }: { on: boolean; onPick: () 
 }
 
 
+/**
+ * After the order: the box's ticket (lib/server/giftCard.tsx), "printed" in
+ * once it has loaded, and the three things that happen next - one line each.
+ * The footer's button saves the ticket. The code books free treatments, so
+ * the ticket is kept out of Clarity's recordings.
+ */
 function StepDone({ done }: { done: Done }) {
-  const first = done.name.split(/\s+/)[0];
+  const first = firstWord(done.name);
+  const forHer = done.version === "zenska";
+  const [printed, setPrinted] = useState(false);
   return (
-    <div className="relative flex min-h-full flex-col items-center pt-2 text-center" role="status">
+    <div className="relative flex min-h-full flex-col items-center pt-1 text-center" role="status">
       {CONFETTI.map((style, i) => <span key={i} className="pk-confetti" style={style} aria-hidden="true" />)}
-      <GiftBox uid="done" className="h-24 w-24" />
-      <p className="mt-1 font-poppins text-eyebrow uppercase tracking-[0.2em] text-accent">Paketić br. {done.orderNo}</p>
-      <h3 className="mt-1.5 font-playfair text-[1.75rem] leading-tight text-foreground">
-        {first ? `Hvala, ${first}!` : "Hvala!"} Paketić je {done.pickup ? "rezervisan" : "poručen"}.
+      <h3 className="flex items-center gap-2.5 font-playfair text-[1.65rem] leading-tight text-foreground">
+        <span className="glow-halo metal relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ "--glow": "var(--accent)" } as CSSProperties}>
+          <Check size={16} strokeWidth={3} />
+        </span>
+        {first ? `Hvala, ${displayName(first)}!` : "Hvala!"}
       </h3>
-      <p className="mt-2 max-w-sm font-poppins text-[14px] text-foreground/70">
-        Zovemo te na <strong className="text-foreground">{done.phone}</strong> da potvrdimo {done.pickup ? "preuzimanje" : "dostavu"}.
+      <p className="mt-1 max-w-sm font-poppins text-[13px] leading-snug text-foreground/60">
+        Paketić je {done.pickup ? "rezervisan" : "poručen"}. Zovemo te na{" "}
+        <span data-clarity-mask="true" className="font-semibold text-foreground/85">{done.phone}</span> da potvrdimo {done.pickup ? "preuzimanje" : "dostavu"}.
       </p>
 
-      {done.code && (
-        // Her gift, as she will see it - the picture with the QR, to save or
-        // send. The code books free treatments: kept out of Clarity's recordings.
-        <div data-clarity-mask="true" className="mt-6 flex w-full max-w-xs flex-col items-center">
-          <p className="font-poppins text-[13px] font-medium text-foreground/70">
-            Ovako izgleda {done.version === "zenska" ? "njen" : "njegov"} poklon
-          </p>
-          {/* eslint-disable-next-line @next/next/no-img-element -- drawn on the server (lib/server/giftCard.tsx), nothing for next/image to do */}
-          <img
-            src={voucherImagePath(done.code)}
-            alt={`Infinity paketić - QR kod ${formatGiftCode(done.code)}`}
-            width={1080}
-            height={1350}
-            className="glow-halo mt-2 h-auto w-full rounded-2xl"
-            style={{ "--glow": "var(--accent)" } as CSSProperties}
-          />
-          <SaveGiftImage code={done.code} className="mt-4 w-full" />
-          <p className="mt-2 font-poppins text-[12px] leading-snug text-foreground/55">
-            Sačuvaj je ili {done.version === "zenska" ? "joj" : "mu"} je pošalji - sa QR kodom zakazuje termin, a paketić je već uračunat. Poslali smo je i na tvoj email.
-          </p>
+      {done.code ? (
+        <>
+          <div data-clarity-mask="true" className="relative mt-4 aspect-[4/5] w-full max-w-[16rem]">
+            {!printed && <div className="absolute inset-0 animate-pulse rounded-2xl bg-foreground/[0.05]" aria-hidden="true" />}
+            {/* eslint-disable-next-line @next/next/no-img-element -- drawn on the server (lib/server/giftCard.tsx), nothing for next/image to do */}
+            <img
+              src={voucherImagePath(done.code)}
+              alt={`Ulaznica za Infinity paketić - QR kod ${formatGiftCode(done.code)}`}
+              width={1080}
+              height={1350}
+              onLoad={() => setPrinted(true)}
+              className={`h-full w-full rounded-2xl ring-1 ring-accent/25 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] ${printed ? "pk-ticket-in" : "opacity-0"}`}
+            />
+          </div>
+
+          <ol className="mt-6 grid w-full max-w-sm gap-3 text-left">
+            <NextStep i={0} Icon={Download} title="Sačuvaj kartu" text="Poslali smo je i na tvoj email." />
+            <NextStep i={1} Icon={Send} title="QR stiže i u kutiji" text={`Ne možeš da čekaš? Pošalji ${forHer ? "joj" : "mu"} kartu porukom.`} />
+            <NextStep i={2} Icon={ScanLine} title={`${forHer ? "Ona" : "On"} skenira i otvara poklon`} text={`Tu zakazuje termine i vidi koliko ${forHer ? "joj" : "mu"} je ostalo.`} />
+          </ol>
+
           <a
             href={voucherPath(done.code)}
             target="_blank"
             rel="noopener"
-            className="mt-2 inline-flex items-center gap-1.5 font-poppins text-[13px] font-semibold text-accent underline underline-offset-2"
+            className="mt-5 inline-flex items-center gap-1.5 font-poppins text-[13px] font-semibold text-accent underline underline-offset-4"
           >
-            Otvori poklon <ExternalLink size={13} />
+            Pogledaj šta će {forHer ? "ona" : "on"} videti <ExternalLink size={13} />
           </a>
-        </div>
-      )}
-
-      {done.remaining != null && (
-        <p className="mt-4 font-poppins text-meta text-foreground/50">Ostalo je još {done.remaining} od {GIFT_LIMIT} paketića.</p>
+        </>
+      ) : (
+        <p className="mt-5 max-w-sm font-poppins text-[14px] text-foreground/70">
+          Kartu sa QR kodom za {forHer ? "nju" : "njega"} šaljemo na tvoj email.
+        </p>
       )}
     </div>
+  );
+}
+
+/** One of the three next steps: an icon in a gold ring, a title, one short line. */
+function NextStep({ i, Icon, title, text }: { i: number; Icon: typeof Download; title: string; text: string }) {
+  return (
+    <li className="bm-card-in flex items-center gap-3" style={{ animationDelay: `${450 + i * 120}ms` }}>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/10 text-accent">
+        <Icon size={18} strokeWidth={1.9} />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-poppins text-[15px] font-semibold leading-tight text-foreground">{title}</span>
+        <span className="block font-poppins text-[12.5px] leading-snug text-foreground/55">{text}</span>
+      </span>
+    </li>
   );
 }

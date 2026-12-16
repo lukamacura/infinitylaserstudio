@@ -3,9 +3,9 @@
  * the password never reaches the browser. A correct password sets an
  * httpOnly cookie holding a token derived from it (not the password itself),
  * checked by the page, by POST /api/paketici and by a gift's voucher
- * (/poklon/<code> and its picture). Remove this file and its callers
- * (app/paketici page.tsx + actions.ts, the api route, app/poklon/[code]
- * page.tsx + slika) to open everything to everyone.
+ * (/poklon/<code>, its ticket page and its picture). Remove this file and
+ * its callers (app/paketici page.tsx + actions.ts, the api route,
+ * app/poklon/[code] page.tsx + karta + slika) to open everything to everyone.
  *
  * The repo is public, so the password is not written here - only its SHA-256.
  * PAKETICI_PASSWORD (Vercel env) replaces it; changing it logs everyone out.
@@ -17,8 +17,8 @@ export const PAKETICI_COOKIE = "pk_access";
 /** 30 days - testers don't have to type it again every visit. */
 export const PAKETICI_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 
-/** SHA-256 of the password given on 2026-11-22. */
-const DEFAULT_PASSWORD_SHA256 = "b822f1cd2dcfc685b47e83e3980289fd5d8e3ff3a82def24d7d1d68bb272eb32";
+/** SHA-256 of the password given on 2026-12-16 - a simple one, it only keeps the page private while testing. */
+const DEFAULT_PASSWORD_SHA256 = "74553904e3430b8a15ae70e1fee64d52595c02aa09c243a9e15b3e037c62902f";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest();
 
@@ -38,12 +38,12 @@ export function paketiciToken(): string {
 
 /**
  * Where the password form may send you back to: only a voucher page
- * (/poklon/<code>) - anything else is ignored, so the form can't be made to
- * redirect elsewhere.
+ * (/poklon/<code>) or its ticket (/poklon/<code>/karta) - anything else is
+ * ignored, so the form can't be made to redirect elsewhere.
  */
 export function paketiciReturnPath(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  return /^\/poklon\/[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$/.test(raw) ? raw : null;
+  return /^\/poklon\/[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}(\/karta)?$/.test(raw) ? raw : null;
 }
 
 export async function hasPaketiciAccess(): Promise<boolean> {
