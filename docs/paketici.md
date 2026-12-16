@@ -9,8 +9,9 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 1. Kupac (najčešće muškarac) pogleda video na **/paketici** i poruči paketić.
 2. Dobija **kartu sa QR kodom**: odmah na ekranu, u mejlu i kao sliku za čuvanje. To je njegova kopija – može da je pošalje porukom ako ne želi da čeka kutiju.
 3. **U kutiji je odštampana kartica sa QR kodom** (vidi „Odštampane kartice“). Oba QR koda vode na isti poklon.
-4. Ona (primalac) skenira QR → **/poklon/KOD** → „Luka ti je poklonio Infinity paketić“ → otvori poklon → vidi šta je dobila → zakaže termin.
-5. Svaki termin zakazan sa paketićem se **automatski obračunava**: koliko tretmana ili koliko novca je ostalo računa se iz rezervacija.
+4. Studio u adminu označi **Plaćeno** – tek tada paketić radi (stranica poklona i zakazivanje).
+5. Ona (primalac) skenira QR → **/poklon/KOD** → „Luka ti je poklonio Infinity paketić“ → otvori poklon → vidi šta je dobila → zakaže termin.
+6. Svaki termin zakazan sa paketićem se **automatski obračunava**: koliko tretmana ili koliko novca je ostalo računa se iz rezervacija.
 
 ## Pravila (odluke vlasnika – ne vraćati)
 
@@ -38,7 +39,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Stranica poklona | `app/poklon/[code]/page.tsx` + `GiftReveal.tsx` (zamotan poklon, otvaranje, konfete) |
 | Zakazivanje sa paketićem | `/?poklon=KOD` → `components/BookingModal.tsx` (`VoucherBanner`) |
 | Admin | `app/admin/paketici/page.tsx` + `lib/giftOrders.ts` |
-| Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`; nevezana → `CardGate.tsx`: admin ide na `/admin/paketici?kartica=KOD`) |
+| Odštampana kartica | `/k/KOD` → `app/k/[code]/page.tsx` (vezana → `/poklon/KOD`; nevezana → `CardGate.tsx`: adminu velika QR ikonica i „Veži QR kod“ prevlačenjem, `SlideToBind.tsx`) |
 | QR kodovi za štampu | `scripts/kartice-qr.mjs` → `npm run kartice` → folder `kartice-qr/` |
 
 Meta događaji: `Purchase` (porudžbina, `GiftFlow.tsx`) i `VslPlay` (pušten video, `VslFrame.tsx`) – vidi `docs/meta_events.md`.
@@ -52,8 +53,9 @@ SQL: `sql/paketici.sql` i `sql/paketici_redeem.sql` (oba primenjena u Supabase),
 Jedan red po paketiću: tip (`mode`: `iznos` / `regije` / `paket`), `sessions`, `region_ids`, `bonus` + `bonus_ids` (gratis tretman), `total`, posveta i potpis (`from_name`, `from_female`), dostava, plaćanje, kupac, `code`, `card_code` (odštampana kartica u kutiji, prazno dok se ne veže).
 
 - **Upis** samo preko `create_gift_order(p)` (security definer, samo service role). Advisory lock čini „prebroj pa upiši“ jednim korakom, pa dve porudžbine u istoj sekundi ne mogu obe da uzmu 50. paketić (`raise 'sold_out'`).
-- **Čitanje i izmena**: admini (RLS `is_admin()`) – samo `status`, `paid` i `card_code`.
-- **Status**: `nova` → `potvrdjena` → `poslata` → `preuzeta` (lično preuzimanje preskače `poslata`), ili `otkazana`. Otkazan paketić vraća mesto u zalihu i njegov QR prestaje da važi.
+- **Čitanje i izmena**: admini (RLS `is_admin()`) – samo `paid`, `card_code` i otkazivanje (`status`).
+- **Aktivan = plaćen** (`paid`). Neplaćen: stranica poklona kaže „još nije aktiviran“, `gift_voucher_state` vraća `inactive`, `public_create_booking` odbija (`sql/paketici_placeno.sql`).
+- **Status**: admin koristi samo `otkazana` (i „Vrati“ → `nova`). Ostali statusi (`potvrdjena`, `poslata`, `preuzeta`) postoje u bazi, ali se više ne koriste. Otkazan paketić vraća mesto u zalihu i njegov QR prestaje da važi.
 - **Kod** (`gift_code()`): 10 znakova bez slova i cifara koje se mešaju (nema 0/O, 1/I), oko 10¹⁵ kombinacija – ne može se pogoditi. Kod je ključ, zato stranica poklona ne pokazuje podatke kupca.
 
 ### Obračun – ništa se ne upisuje kao brojač
@@ -88,21 +90,21 @@ Zašto ovako: jedan izvor istine (rezervacije), nema brojača koji može da se r
 Kartice se štampaju unapred i ne pripadaju nijednom paketiću dok se ne spakuju. Zato nema redosleda koji može da se pomeša.
 
 1. **Jednom:** `npm run kartice` (ili `npm run kartice -- 20`) napravi `kartice-qr/` u root-u: `001.svg`… za dizajnera, `001.png`… (984 px) i `spisak.csv`. Svaki QR vodi na `https://www.infinitylaserstudio.com/k/KOD`, gde je KOD nasumičan (ista abeceda kao `gift_code()`). Skripta ne prepisuje postojeći folder.
-2. **Pakovanje:** kamerom telefona skeniraš bilo koju karticu → otvori se **/admin/paketici?kartica=KOD** (ako telefon nije prijavljen: „Prijava za studio“ na dnu stranice, pa admin šifra) → na vrhu traka „Kartica XXXXX-XXXXX“ → na paketiću koji pakuješ dodirneš **„Veži karticu“** (nude ga paketići Nova / Potvrđena bez kartice). Traka zatim kaže za koji je paketić vezana, uz „Odveži“ za pogrešan dodir.
-3. **Ona skenira:** vezana kartica → `/poklon/KOD` tog paketića. Nevezana (rezervna, izgubljena) → „Ovaj poklon još nije aktiviran“ + telefon. Otkazan paketić → „više ne važi“, kao i digitalna karta.
+2. **Pakovanje:** kamerom telefona skeniraš bilo koju karticu → velika QR ikonica, „Veži QR kod“ i paketić u koji ide (najstariji bez QR koda; ako ih čeka više, dodirneš pravi) → **prevučeš udesno**. Posle toga „QR kod je vezan · Paketić br. N“, uz „Odveži“ za pogrešan paketić. Kratak potez ili dodir ne vezuje ništa.
+3. **Ona skenira:** vezana i plaćena → `/poklon/KOD` („X ti je poklonio…“). Vezana a neplaćena, ili nevezana (rezervna, izgubljena) → „Ovaj poklon još nije aktiviran“ + telefon. Otkazan paketić → „više ne važi“, kao i digitalna karta.
 
 - `kartice-qr/` je u `.gitignore` – repo je javan, a kod vezane kartice otvara poklon. Nevezani kodovi ne vrede ništa, pa folder ne treba čuvati: ako se izgubi, napravi se nov.
 - U bazi se pamti samo vezana kartica (`card_code`, unique). Tabela kartica ne postoji – odštampan kod koji nikad nije vezan ne radi ništa.
-- Admin na telefonu koji nije prijavljen vidi isto što i ona („nije aktiviran“), ali dole ima diskretan link „Prijava za studio“ koji vodi u admin sa tom karticom.
+- Admin na telefonu koji nije prijavljen vidi isto što i ona („nije aktiviran“), ali dole ima diskretan „Prijava za studio“: admin šifra, pa odmah „Veži QR kod“ na istoj stranici.
 - Za štampu: QR najmanje 2,5–3 cm, taman na svetlom, beli rub oko koda ostaje, mat papir. Pre celog tiraža probni otisak skenirati iPhone-om i Android-om.
 
 ## Admin (/admin/paketici)
 
-- Vrh: prodato od 50, koliko je ostalo, ukupan iznos, naplaćeno.
-- Pretraga po kodu, imenu, telefonu ili broju; QR skeniran USB čitačem (otkuca celu adresu) otvara taj paketić.
-- Grupe po statusu: Nove (pozvati kupca) → Potvrđene (spakovati) → Poslate → Preuzete → Otkazane.
-- Kartica porudžbine pokazuje „Kartica u kutiji“ (uz „Odveži“ dok se pakuje ili kad je otkazan) ili „Bez kartice · skeniraj je telefonom“. Pretraga radi i po kodu odštampane kartice.
-- Kartica porudžbine: sadržaj i gratis, cena i da li je plaćeno, dostava i adresa, posveta za kartončić, iskorišćenost (tačkice za tretmane ili traka za iznos, gratis, sledeći termin), kod sa linkovima Stranica / Karta / **Zakaži sa paketićem** (za telefonske pozive), dugmad: sledeći status, Označi plaćeno, korak nazad, Otkaži (dva dodira; upozori ako paketić ima termine).
+Namerno jednostavno (odluka vlasnika 16. 12. 2026):
+
+- Vrh: prodato od 50 i naplaćeno. Pretraga po imenu, telefonu, broju ili kodu.
+- Dve grupe: **Čeka uplatu** (paketić još ne radi) i **Plaćeni · aktivni**; otkazani su skriveni.
+- Kartica porudžbine: ime, cena, za nju/njega + sadržaj, dostava, posveta, a kad se koristi jedan red „Korišćen · ostalo …“. Dva velika polja: **QR vezan / Bez QR koda** i dugme **Označi plaćeno / Plaćeno**. Dole sitno: telefon, „Odveži QR“, „Otkaži“ (dva dodira).
 - U kalendaru (`app/admin/page.tsx`) termin sa paketićem ima ikonicu poklona, a u detaljima piše šta je paketić pokrio.
 
 ## Stvari koje moraju da se poklapaju
@@ -110,7 +112,7 @@ Kartice se štampaju unapred i ne pripadaju nijednom paketiću dok se ne spakuju
 Ako menjaš jedno, promeni i drugo:
 
 - `GIFT_LIMIT` (`lib/paketici.ts`) ↔ `gift_orders_limit()` (SQL)
-- Abeceda koda: `gift_code()` ↔ `GIFT_CODE_RE` ↔ `GIFT_PROMO_RE` (`lib/giftPromo.ts`) ↔ `paketiciReturnPath` (`lib/server/paketiciAccess.ts`) ↔ `ALPHABET` u `scripts/kartice-qr.mjs` ↔ check na `card_code`
+- Abeceda koda: `gift_code()` ↔ `GIFT_CODE_RE` ↔ `GIFT_PROMO_RE` (`lib/giftPromo.ts`) ↔ `ALPHABET` u `scripts/kartice-qr.mjs` ↔ check na `card_code`
 - Adresa odštampane kartice: `SITE_URL` + `/k/` u `scripts/kartice-qr.mjs` ↔ ruta `app/k/[code]` – **kad su kartice odštampane, ruta `/k/` se ne sme menjati**
 - Format `poklon-…`: `lib/giftPromo.ts` ↔ regex u `gift_usage` i `public_create_booking`
 - Pravila regija (kombinacije, celo telo, celo lice): `lib/paketici.ts` ↔ `components/booking/shared.tsx`
@@ -120,11 +122,11 @@ Ako menjaš jedno, promeni i drugo:
 
 ## Pre lansiranja (otvoreno 16. 12. 2026)
 
-- **Šifra** na /paketici, /poklon i /api/paketici: `lib/server/paketiciAccess.ts` i pozivi u stranicama. Za lansiranje: ukloniti je i skinuti `robots: noindex` u `app/paketici/page.tsx`.
+- Šifra je uklonjena 16. 12. 2026. Još stoji **`robots: noindex`** u `app/paketici/page.tsx` – skinuti kad treba da se vidi na Google-u.
 - **`NOTIFY_TEAM = false`** u `app/api/paketici/route.ts` – studio ne dobija mejl ni Telegram za porudžbinu (vide se samo u adminu). Uključiti pre pravih porudžbina.
-- **Test porudžbine** (5 komada) zauzimaju mesta – otkazati ih u adminu.
+- Test porudžbine su obrisane 16. 12. 2026 i brojanje vraćeno na 1. Nove test porudžbine otkazati u adminu (ili obrisati).
 - Plaćanje karticom se pojavljuje tek sa `NEXT_PUBLIC_PAKETICI_KARTICA=1`.
-- **Otvoreno pitanje:** QR radi odmah posle porudžbine, pre plaćanja pouzećem. Predlog: aktivirati ga tek od statusa `potvrdjena` (izmena `gift_voucher_state` i `public_create_booking`).
+- Pouzeće: označiti **Plaćeno** čim kurir potvrdi isporuku – ne čekati uplatu kurirske službe, inače ona skenira a poklon još „nije aktiviran“.
 
 ## Testiranje lokalno
 

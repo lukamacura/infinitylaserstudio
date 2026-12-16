@@ -157,7 +157,7 @@ function studioBody(d: GiftOrderEmail): string {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid ${LINE};">${table}</table>
     ${dedication}
     ${d.code ? `<p style="${LABEL}margin:22px 0 8px;">Karta sa QR kodom · ${formatGiftCode(d.code)}</p>
-    <p style="${FONT}margin:0 0 10px;font-size:13px;line-height:19px;color:${MUTED};">Poslata kupcu. U kutiju ide i odštampana kartica - pri pakovanju je skeniraj telefonom i izaberi ovaj paketić.</p>
+    <p style="${FONT}margin:0 0 10px;font-size:13px;line-height:19px;color:${MUTED};">Poslata kupcu. U kutiju ide odštampana QR kartica: skeniraj je telefonom i prevuci „Veži QR kod“. Paketić radi tek kad je u adminu označen kao plaćen.</p>
     ${ticketHtml(d, 200)}` : ""}
   </td></tr>`;
 }

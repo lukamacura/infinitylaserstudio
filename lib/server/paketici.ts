@@ -44,6 +44,8 @@ export interface GiftVoucher {
   total: number;
   dedication: string;
   cancelled: boolean;
+  /** Paid - only then the box works (its page, booking with it). */
+  paid: boolean;
   /** Who it is from, as the buyer signed it (or their first name). */
   fromName: string;
   /** "poklonila" rather than "poklonio". */
@@ -112,7 +114,7 @@ export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null 
   if (!db) return "error";
   const { data, error } = await db
     .from("gift_orders")
-    .select("order_no, code, version, mode, sessions, regions, region_ids, bonus, bonus_ids, total, dedication, status, customer_name, from_name, from_female")
+    .select("order_no, code, version, mode, sessions, regions, region_ids, bonus, bonus_ids, total, dedication, status, paid, customer_name, from_name, from_female")
     .eq("code", code)
     .maybeSingle();
   if (error) {
@@ -168,6 +170,7 @@ export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null 
     total: Number(r.total),
     dedication: String(r.dedication ?? ""),
     cancelled: r.status === "otkazana",
+    paid: r.paid === true,
     fromName: displayName((typeof r.from_name === "string" && r.from_name.trim()) || firstWord(String(r.customer_name ?? ""))),
     fromFemale: r.from_female === true,
     sessionsLeft: isAmount || regionIds.length === 0 ? 0 : Math.max(0, (sessions ?? 0) - sessionsUsed),

@@ -10,16 +10,15 @@ import Garland from "./Garland";
 import Ornaments from "./Ornaments";
 import VslFrame from "./VslFrame";
 import LandingCta from "./LandingCta";
-import PasswordGate from "./PasswordGate";
 import Lights from "./Lights";
 import { SPARKLE } from "./GiftBox";
 import { loadGiftCatalog, loadGiftStock } from "@/lib/server/paketici";
-import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import { GIFT_LIMIT, VSL_MINUTES } from "@/lib/paketici";
 import { OG_BASE } from "@/lib/seo";
 
-// While the page sits behind a password (lib/server/paketiciAccess.ts) it reads
-// a cookie, so it renders on every request - no ISR until the password goes.
+// Rendered on every request: the boxes left and the days to New Year are
+// always today's.
+export const dynamic = "force-dynamic";
 
 // Handwriting for the dedication card inside the order steps - not preloaded
 // against the first screen.
@@ -38,7 +37,7 @@ export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "https://www.infinitylaserstudio.com/paketici" },
-  // Behind a password for now - drop this together with the password.
+  // Not in search results until launch - drop this to let Google in.
   robots: { index: false, follow: false },
   openGraph: {
     ...OG_BASE,
@@ -71,19 +70,13 @@ const enter = (s: number) => ({ "--in": `${s}s` }) as CSSProperties;
  * Built for phones first: the headline breaks into a plain line and a big gold
  * line, and the pieces rise in one after another on load.
  */
-export default async function PaketiciPage({ searchParams }: { searchParams: Promise<{ greska?: string }> }) {
-  if (!(await hasPaketiciAccess())) {
-    const { greska } = await searchParams;
-    return <PasswordGate wrong={greska === "1"} />;
-  }
-
+export default async function PaketiciPage() {
   const [catalog, stock] = await Promise.all([loadGiftCatalog(), loadGiftStock()]);
   // A failed price read must not be cached as an empty shop - throwing keeps
   // the last good version of the page online (same as /cenovnik).
   if (!catalog || catalog.zenska.length === 0) throw new Error("paketici: prices could not be loaded");
   const initialStock = { total: stock?.total ?? GIFT_LIMIT, remaining: stock?.remaining ?? null };
-  // Computed per request - fine while the password keeps this page dynamic;
-  // give the page a daily revalidate once it is cached.
+  // Computed per request (the page is dynamic).
   const countdown = newYearCountdown();
 
   return (

@@ -2,11 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import "../../../paketici/paketici.css";
 import Snow from "../../../paketici/Snow";
-import PasswordGate from "../../../paketici/PasswordGate";
 import SaveGiftImage from "../../SaveGiftImage";
-import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import { loadGiftVoucher } from "@/lib/server/paketici";
-import { normalizeGiftCode, voucherImagePath, voucherTicketPath } from "@/lib/paketici";
+import { normalizeGiftCode, voucherImagePath } from "@/lib/paketici";
 
 /**
  * The box's ticket, to save - where "Sačuvaj kartu" in the buyer's email
@@ -22,18 +20,9 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function TicketPage({ params, searchParams }: {
-  params: Promise<{ code: string }>;
-  searchParams: Promise<{ greska?: string }>;
-}) {
+export default async function TicketPage({ params }: { params: Promise<{ code: string }> }) {
   const code = normalizeGiftCode((await params).code);
   if (!code) notFound();
-
-  // While paketići are being tested: the same password as /paketici.
-  if (!(await hasPaketiciAccess())) {
-    const { greska } = await searchParams;
-    return <PasswordGate wrong={greska === "1"} back={voucherTicketPath(code)} />;
-  }
 
   const v = await loadGiftVoucher(code);
   if (v === null || (v !== "error" && v.cancelled)) notFound();

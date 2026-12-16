@@ -109,6 +109,10 @@ begin
   if g.status = 'otkazana' then
     return jsonb_build_object('status', 'cancelled', 'order_no', g.order_no);
   end if;
+  -- Unpaid: not active yet (sql/paketici_placeno.sql).
+  if not g.paid then
+    return jsonb_build_object('status', 'inactive');
+  end if;
   select u.sessions_used, u.bonus_used, u.amount_used into v_s, v_b, v_a from public.gift_usage(v_code) u;
   return jsonb_build_object(
     'status', 'ok',
@@ -241,7 +245,8 @@ begin
       -- One booking per box at a time, so two can't both take its last treatment.
       perform pg_advisory_xact_lock(hashtextextended('ils_gift:' || v_gm[1], 0));
       select * into v_g from public.gift_orders where code = upper(v_gm[1]);
-      if not found or v_g.status = 'otkazana' then
+      -- Unpaid: not active yet (sql/paketici_placeno.sql).
+      if not found or v_g.status = 'otkazana' or not v_g.paid then
         return jsonb_build_object('status','invalid_promo','reason','gift_invalid');
       end if;
       select u.sessions_used, u.bonus_used, u.amount_used into v_used_s, v_used_b, v_used_a

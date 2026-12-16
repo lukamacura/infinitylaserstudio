@@ -6,7 +6,6 @@ import {
   type Delivery, type GiftMode, type GiftVersion, type Occasion, type Payment,
 } from "@/lib/paketici";
 import { loadGiftCatalog, loadGiftStock } from "@/lib/server/paketici";
-import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import { sendClientEmail } from "@/lib/email/send";
 import { SITE_URL } from "@/lib/seo";
 import { giftEmailHtml, giftEmailSubject, giftEmailText, type GiftOrderEmail } from "@/lib/email/paketiciEmail";
@@ -67,9 +66,6 @@ function bad(field: string) {
 }
 
 export async function POST(req: NextRequest) {
-  // While /paketici is behind its password, so are its orders.
-  if (!(await hasPaketiciAccess())) return NextResponse.json({ ok: false, error: "locked" }, { status: 403 });
-
   let b: Record<string, unknown>;
   try {
     const body: unknown = await req.json();

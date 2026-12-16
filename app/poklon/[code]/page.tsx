@@ -7,8 +7,6 @@ import "../../paketici/paketici.css";
 import Garland from "../../paketici/Garland";
 import Snow from "../../paketici/Snow";
 import GiftReveal from "../GiftReveal";
-import PasswordGate from "../../paketici/PasswordGate";
-import { hasPaketiciAccess } from "@/lib/server/paketiciAccess";
 import SaveGiftImage from "../SaveGiftImage";
 import GiftNotice from "../GiftNotice";
 import { loadGiftVoucher, type GiftVoucher } from "@/lib/server/paketici";
@@ -34,18 +32,8 @@ export const dynamic = "force-dynamic";
 
 const caveat = Caveat({ subsets: ["latin", "latin-ext"], variable: "--font-caveat", display: "swap" });
 
-export default async function VoucherPage({ params, searchParams }: {
-  params: Promise<{ code: string }>;
-  searchParams: Promise<{ greska?: string }>;
-}) {
+export default async function VoucherPage({ params }: { params: Promise<{ code: string }> }) {
   const code = normalizeGiftCode((await params).code);
-
-  // While paketići are being tested: the same password as /paketici, asked
-  // right here, so the code stays in this address (no trackers, no Referer).
-  if (!(await hasPaketiciAccess())) {
-    const { greska } = await searchParams;
-    return <PasswordGate wrong={greska === "1"} back={code ? `/poklon/${code}` : null} />;
-  }
 
   const voucher = code ? await loadGiftVoucher(code) : null;
 
@@ -75,6 +63,8 @@ export default async function VoucherPage({ params, searchParams }: {
  */
 function Voucher({ v }: { v: GiftVoucher }) {
   if (v.cancelled) return <GiftNotice title="Ovaj paketić više ne važi" text="Za sva pitanja tu smo na telefonu." />;
+  // Active once the studio marks it paid (/admin/paketici).
+  if (!v.paid) return <GiftNotice title="Ovaj poklon još nije aktiviran" text="Aktivira se uskoro. Ako ti treba ranije, javi nam se." />;
 
   const forHer = v.version === "zenska";
   const isAmount = v.mode === "iznos";

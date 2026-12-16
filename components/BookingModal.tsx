@@ -537,6 +537,7 @@ function VoucherBanner({ lookup, accentHex, editable, sessionOn, bonusOn, price,
   const v = lookup.status === "ok" ? lookup.voucher : null;
   if (!v || !giftHasLeft(v)) {
     const why = lookup.status === "cancelled" ? "Ovaj paketić ne važi."
+      : lookup.status === "inactive" ? "Paketić još nije aktiviran."
       : lookup.status === "not_found" ? "Kod paketića nije pronađen."
       : lookup.status === "error" ? "Paketić se trenutno ne učitava."
       : "Paketić je već iskorišćen.";

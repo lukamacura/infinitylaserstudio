@@ -86,13 +86,13 @@ export interface GiftVoucherState {
 
 export type GiftVoucherLookup =
   | { status: "ok"; voucher: GiftVoucherState }
-  | { status: "not_found" | "cancelled" | "error" };
+  | { status: "not_found" | "cancelled" | "inactive" | "error" };
 
 /** gift_voucher_state's answer, read defensively. */
 export function readGiftVoucherState(raw: unknown): GiftVoucherLookup {
   if (!raw || typeof raw !== "object") return { status: "error" };
   const r = raw as Record<string, unknown>;
-  if (r.status === "not_found" || r.status === "cancelled") return { status: r.status };
+  if (r.status === "not_found" || r.status === "cancelled" || r.status === "inactive") return { status: r.status };
   if (r.status !== "ok" || typeof r.code !== "string") return { status: "error" };
   const strings = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);

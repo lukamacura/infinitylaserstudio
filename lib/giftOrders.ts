@@ -13,19 +13,11 @@ import { parseGiftPromo } from "./giftPromo";
 import type { Database } from "./database.types";
 
 export type GiftOrderRow = Database["public"]["Tables"]["gift_orders"]["Row"];
+/**
+ * The admin only marks "otkazana" (and back to "nova"); a box is active once
+ * it is paid. The other statuses of sql/paketici.sql are no longer used.
+ */
 export type GiftStatus = "nova" | "potvrdjena" | "poslata" | "preuzeta" | "otkazana";
-
-export const GIFT_STATUS_LABEL: Record<GiftStatus, string> = {
-  nova: "Nova",
-  potvrdjena: "Potvrđena",
-  poslata: "Poslata",
-  preuzeta: "Preuzeta",
-  otkazana: "Otkazana",
-};
-
-export function giftStatus(s: string): GiftStatus {
-  return s in GIFT_STATUS_LABEL ? (s as GiftStatus) : "nova";
-}
 
 /** One booking made with a box. */
 export interface GiftBooking {
@@ -101,7 +93,7 @@ export async function fetchGiftOrders(): Promise<GiftOrder[]> {
   return (orders.data ?? []).map((o) => ({ ...o, usage: byCode.get(o.code) ?? EMPTY_USAGE }));
 }
 
-/** What an admin may change: the status, paid, and taking the printed card off ("Odveži"). */
+/** What an admin may change: cancel, paid, and taking the printed card off ("Odveži"). */
 export type GiftOrderChange = { status?: GiftStatus; paid?: boolean; card_code?: null };
 
 export async function updateGiftOrder(id: string, change: GiftOrderChange): Promise<void> {
@@ -110,8 +102,23 @@ export async function updateGiftOrder(id: string, change: GiftOrderChange): Prom
 }
 
 // ── The printed card in the box (/k/<card>, sql/paketici_kartice.sql) ─────────
-// Printed ahead of time, bound to a box while packing: scanning an unbound
-// card opens /admin/paketici?kartica=<card>, where the box gets "Veži karticu".
+// Printed ahead of time, bound while packing: the admin scans the card with
+// the phone's camera and slides "Veži QR kod" on the page it opens (app/k).
+
+/** A box without a card yet - what the card page offers. */
+export type CardlessOrder = Pick<GiftOrderRow, "id" | "code" | "order_no" | "version" | "summary" | "customer_name">;
+
+/** Boxes not cancelled and without a card, oldest first. Throws when the read fails. */
+export async function fetchCardlessOrders(): Promise<CardlessOrder[]> {
+  const { data, error } = await supabase
+    .from("gift_orders")
+    .select("id, code, order_no, version, summary, customer_name")
+    .is("card_code", null)
+    .neq("status", "otkazana")
+    .order("order_no", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
 
 /**
  * Puts the card on the box - only if the box has none yet.

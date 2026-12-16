@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, Check, ChevronRight, Coins, CreditCard, Download, ExternalLink, Gift, Layers, Loader2, Minus,
+  ArrowLeft, Check, ChevronRight, Coins, CreditCard, Download, Gift, Layers, Loader2, Minus,
   Package, Plus, ScanLine, Send, Sparkles, Store, Truck, Wallet, X,
 } from "lucide-react";
 import GiftBox from "./GiftBox";
@@ -32,7 +32,7 @@ import {
   AMOUNTS, AMOUNT_EXAMPLES, AMOUNT_TIERS, CARD_PAYMENTS_ON, DEFAULT_AMOUNT, DEFAULT_SESSIONS,
   FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, POPULAR_PICKS,
   bonusFor, displayName, firstWord, formatGiftCode, formatNumber, formatRsd, giftFromLine, idsByNames, pickableRegions, quoteGift,
-  regionsPrice, tierForAmount, tierForSessions, toggleRegion, voucherImagePath, voucherPath,
+  regionsPrice, tierForAmount, tierForSessions, toggleRegion, voucherImagePath,
   type Delivery, type GiftCatalog, type GiftMode, type GiftQuote, type GiftService, type GiftVersion,
   type Payment, type Tier,
 } from "@/lib/paketici";
@@ -267,9 +267,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
         go("hvala");
         return;
       }
-      if (data.error === "locked") {
-        setProblem("Pristup je istekao. Osveži stranicu i ponovo unesi šifru.");
-      } else if (data.error === "sold_out") {
+      if (data.error === "sold_out") {
         announceStock(0);
         setProblem("Nažalost, upravo je otišao poslednji paketić.");
       } else if (data.error === "price") {
@@ -1150,15 +1148,6 @@ function StepDone({ done }: { done: Done }) {
             <NextStep i={1} Icon={Send} title="QR stiže i u kutiji" text={`Ne možeš da čekaš? Pošalji ${forHer ? "joj" : "mu"} kartu porukom.`} />
             <NextStep i={2} Icon={ScanLine} title={`${forHer ? "Ona" : "On"} skenira i otvara poklon`} text={`Tu zakazuje termine i vidi koliko ${forHer ? "joj" : "mu"} je ostalo.`} />
           </ol>
-
-          <a
-            href={voucherPath(done.code)}
-            target="_blank"
-            rel="noopener"
-            className="mt-5 inline-flex items-center gap-1.5 font-poppins text-[13px] font-semibold text-accent underline underline-offset-4"
-          >
-            Pogledaj šta će {forHer ? "ona" : "on"} videti <ExternalLink size={13} />
-          </a>
         </>
       ) : (
         <p className="mt-5 max-w-sm font-poppins text-[14px] text-foreground/70">
