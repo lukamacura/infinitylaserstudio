@@ -2,14 +2,14 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
   CARD_PAYMENTS_ON, FROM_NAME_MAX, describeGift, displayName, firstWord, normalizeGiftCode, quoteGift,
-  voucherImageName, voucherPath,
+  voucherImageName,
   type Delivery, type GiftMode, type GiftVersion, type Occasion, type Payment,
 } from "@/lib/paketici";
 import { loadGiftCatalog, loadGiftStock } from "@/lib/server/paketici";
 import { sendClientEmail } from "@/lib/email/send";
-import { SITE_URL } from "@/lib/seo";
 import { giftEmailHtml, giftEmailSubject, giftEmailText, type GiftOrderEmail } from "@/lib/email/paketiciEmail";
 import { giftCardPng } from "@/lib/server/giftCard";
+import { notifyGiftOrder } from "@/lib/server/giftNotify";
 import { PAKETIC_PARAMS, paketicPurchaseData, paketicPurchaseEventId } from "@/lib/metaPaketic";
 import {
   capiClientData, cleanFbclid, describeCapiResult, hashedBuyer, paketiciSourceUrl, sendCapiEvent,
@@ -25,8 +25,8 @@ import {
  *
  * Server-only env vars: SUPABASE_SERVICE_ROLE_KEY (to save), RESEND_API_KEY +
  * RESEND_FROM (the emails), BOOKING_NOTIFY_EMAIL (the studio's own email with
- * the whole order) and N8N_PAKETICI_WEBHOOK_URL (optional - posts the order
- * to the admin group). META_CAPI_ACCESS_TOKEN: the PaketicPurchase server event
+ * the whole order), N8N_WEBHOOK_URL (the bookings' n8n webhook - posts the
+ * order to the Telegram group, lib/server/giftNotify.ts). META_CAPI_ACCESS_TOKEN: the PaketicPurchase server event
  * (lib/server/metaCapi.ts, docs/meta_events.md).
  */
 
@@ -238,20 +238,8 @@ export async function POST(req: NextRequest) {
     } else {
       console.error(`[paketici] BOOKING_NOTIFY_EMAIL not set - the studio is not told about order ${orderNo}`);
     }
-    const hook = process.env.N8N_PAKETICI_WEBHOOK_URL;
-    if (hook) {
-      tasks.push(
-        fetch(hook, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Booking-Secret": process.env.N8N_WEBHOOK_SECRET ?? "" },
-          body: JSON.stringify({
-            order_no: orderNo, ...mail, total_label: `${quote.total} RSD`,
-            voucher_url: code ? `${SITE_URL}${voucherPath(code)}` : null,
-          }),
-          signal: AbortSignal.timeout(5000),
-        }).catch((err) => console.error("[paketici] n8n not notified:", err)),
-      );
-    }
+    // The studio's Telegram group, through the bookings' n8n workflow.
+    tasks.push(notifyGiftOrder(mail));
     await Promise.allSettled(tasks);
   });
 

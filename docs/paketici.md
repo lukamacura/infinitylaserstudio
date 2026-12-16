@@ -32,7 +32,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Pregled („papir“) | `app/paketici/GiftSheet.tsx` |
 | Snimanje porudžbine | `app/api/paketici/route.ts` – cena se **ponovo računa iz baze** (`quoteGift`), cena iz pregledača se ne uzima |
 | Ekran „hvala“ | `StepDone` u `GiftFlow.tsx`: karta, 3 koraka, dugme SAČUVAJ KARTU |
-| Mejl | `lib/email/paketiciEmail.ts` – kupcu kratko (karta, dugme, 3 koraka, porudžbina u 3 reda); studiju poseban mejl sa svim detaljima na `BOOKING_NOTIFY_EMAIL` (od 16. 12. 2026). Telegram grupi samo ako je podešen `N8N_PAKETICI_WEBHOOK_URL`. Ključ mejla je kod paketića, ne broj (brojevi kreću od 1 posle brisanja testova, a Resend pamti ključ 24 h) |
+| Mejl | `lib/email/paketiciEmail.ts` – kupcu kratko (karta, dugme, 3 koraka, porudžbina u 3 reda); studiju poseban mejl sa svim detaljima na `BOOKING_NOTIFY_EMAIL` (od 16. 12. 2026). Telegram grupi kroz isti n8n webhook kao zakazivanja (`N8N_WEBHOOK_URL`, `lib/server/giftNotify.ts`): poruka u obliku termina, označena „PAKETIĆ (nije zakazan termin)“, kao lista čekanja; `N8N_PAKETICI_WEBHOOK_URL` samo ako paketići ikad dobiju svoj tok. Ključ mejla je kod paketića, ne broj (brojevi kreću od 1 posle brisanja testova, a Resend pamti ključ 24 h) |
 | Karta (slika) | `lib/server/giftCard.tsx` → `/poklon/KOD/slika` (PNG 1080×1350) |
 | Stranica za čuvanje karte | `app/poklon/[code]/karta/page.tsx` – na nju vodi dugme iz mejla |
 | Dugme „Sačuvaj kartu“ | `app/poklon/SaveGiftImage.tsx` – iPhone: meni za deljenje → „Sačuvaj sliku“; Android i računar: direktno preuzimanje |
