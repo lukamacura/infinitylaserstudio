@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, BellRing, CheckCircle2, MessagesSquare, RefreshCw, Send, Trash2, Users } from "lucide-react";
+import { AlertCircle, BellRing, CheckCircle2, MessagesSquare, RefreshCw, Send, Smartphone, Trash2, Users } from "lucide-react";
 import AdminHeader from "@/components/AdminHeader";
 import AdminLogin from "@/components/AdminLogin";
 import CommunityReactions from "@/components/CommunityReactions";
@@ -10,9 +10,10 @@ import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import { plural } from "@/lib/kartoni";
 import {
-  COMMUNITY_BODY_MAX, deleteCommunity, fetchCommunity, notifyCommunity, postCommunity,
+  COMMUNITY_BODY_MAX, NOTIFY_TITLE_DEFAULT, deleteCommunity, fetchCommunity, notifyCommunity, postCommunity,
   type CommunityPost, type CommunityState,
 } from "@/lib/community";
+import { fetchPushStats, PUSH_BODY_MAX, PUSH_TITLE_MAX, type PushStats } from "@/lib/appPush";
 
 const BELGRADE = new Intl.DateTimeFormat("sr-RS", {
   timeZone: "Europe/Belgrade", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -33,7 +34,9 @@ const INPUT =
 /**
  * Zajednica u mobilnoj aplikaciji (ILS/infinity-app, tab "Zajednica"): grupni
  * čet u kom piše samo studio. Klijentkinje čitaju i reaguju emotikonima; ovde
- * se pišu poruke i vidi koliko je ko reagovao. Baza: sql/app_community.sql.
+ * se pišu poruke, po želji uz obaveštenje na sve telefone, i vidi koliko je ko
+ * reagovao. Baza: sql/app_community.sql. Jedina admin strana aplikacije:
+ * /obavestenja vodi ovamo (next.config.ts).
  */
 export default function ZajednicaPage() {
   const { authenticated: authState, signIn, signOut } = useAdminAuth();
@@ -42,9 +45,14 @@ export default function ZajednicaPage() {
   const { location } = useAdminLocation();
 
   const [state, setState] = useState<CommunityState | null>(null);
+  /** null: brojevi telefona nisu učitani (Zajednica radi i bez njih). */
+  const [push, setPush] = useState<PushStats | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [body, setBody] = useState("");
   const [notify, setNotify] = useState(false);
+  const [title, setTitle] = useState("");
+  /** Obaveštenje stiže svima odmah i ne može da se povuče: prvi dodir pita. */
+  const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +65,10 @@ export default function ZajednicaPage() {
   const reload = useCallback(async () => {
     const id = ++requestId.current;
     try {
-      const next = await fetchCommunity();
+      const [next, stats] = await Promise.all([fetchCommunity(), fetchPushStats().catch(() => null)]);
       if (id !== requestId.current) return;
       setState(next);
+      if (stats) setPush(stats);
       setStatus("ready");
     } catch {
       if (id === requestId.current) setStatus((s) => (s === "ready" ? s : "failed"));
@@ -69,10 +78,11 @@ export default function ZajednicaPage() {
   useEffect(() => {
     if (!authenticated) return;
     const id = ++requestId.current;
-    fetchCommunity()
-      .then((next) => {
+    Promise.all([fetchCommunity(), fetchPushStats().catch(() => null)])
+      .then(([next, stats]) => {
         if (id !== requestId.current) return;
         setState(next);
+        setPush(stats);
         setStatus("ready");
       })
       .catch(() => {
@@ -80,10 +90,20 @@ export default function ZajednicaPage() {
       });
   }, [authenticated]);
 
+  // Reakcije stižu dok je stranica otvorena: osveži kad se admin vrati na karticu.
+  useEffect(() => {
+    if (!authenticated) return;
+    const onFocus = () => void reload();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [authenticated, reload]);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const text = body.trim();
     if (sending || !text) return;
+    if (notify && !confirming) { setConfirming(true); return; }
+    setConfirming(false);
     setSending(true);
     setError(null);
     setSent(null);
@@ -95,14 +115,16 @@ export default function ZajednicaPage() {
     }
     let note = "Objavljeno u Zajednici.";
     if (notify) {
-      const push = await notifyCommunity(text);
-      note = push
-        ? `Objavljeno i poslato na ${push.sent} ${plural(push.sent, "telefon", "telefona", "telefona")}.`
+      const result = await notifyCommunity(id, title, text);
+      note = result
+        ? `Objavljeno i poslato na ${result.sent} ${plural(result.sent, "telefon", "telefona", "telefona")}.` +
+          (result.failed > 0 ? ` ${result.failed} nije stiglo.` : "")
         : "Objavljeno, ali obaveštenje na telefone nije poslato.";
     }
     setSending(false);
     setSent(note);
     setBody("");
+    setTitle("");
     setNotify(false);
     void reload();
   }
@@ -129,6 +151,7 @@ export default function ZajednicaPage() {
   }
 
   const accounts = state?.accounts ?? 0;
+  const devices = push?.devices ?? null;
 
   return (
     <main className="min-h-dvh flex flex-col bg-background text-foreground admin-theme" style={locationTheme(location)}>
@@ -140,7 +163,8 @@ export default function ZajednicaPage() {
             <h1 className="text-2xl sm:text-3xl font-bold font-playfair tracking-tight leading-tight">Zajednica</h1>
             <p className="text-[12px] font-poppins text-foreground/60 mt-1 leading-snug" aria-live="polite">
               {status === "ready" && state
-                ? `Grupni čet u aplikaciji · vidi ga ${accounts} ${plural(accounts, "nalog", "naloga", "naloga")}`
+                ? `Grupni čet u aplikaciji · vidi ga ${accounts} ${plural(accounts, "nalog", "naloga", "naloga")}` +
+                  (push ? `, ${push.linked} ${plural(push.linked, "povezan", "povezana", "povezanih")} sa kartonom` : "")
                 : " "}
             </p>
           </div>
@@ -184,7 +208,7 @@ export default function ZajednicaPage() {
                   </span>
                   <textarea
                     value={body}
-                    onChange={(e) => { setBody(e.target.value); setSent(null); }}
+                    onChange={(e) => { setBody(e.target.value); setSent(null); setConfirming(false); }}
                     maxLength={COMMUNITY_BODY_MAX}
                     rows={5}
                     placeholder="Drage naše, od ponedeljka radimo i subotom do 16h ✨"
@@ -192,33 +216,68 @@ export default function ZajednicaPage() {
                   />
                 </label>
 
-                <label className="flex items-start gap-3 px-1 cursor-pointer select-none">
+                <label className={`flex items-start gap-3 px-1 select-none ${devices === 0 ? "opacity-50" : "cursor-pointer"}`}>
                   <input
                     type="checkbox"
                     checked={notify}
-                    onChange={(e) => setNotify(e.target.checked)}
-                    className="mt-0.5 w-5 h-5 accent-(--accent) cursor-pointer"
+                    disabled={devices === 0}
+                    onChange={(e) => { setNotify(e.target.checked); setConfirming(false); }}
+                    className="mt-0.5 w-5 h-5 accent-(--accent) cursor-pointer disabled:cursor-not-allowed"
                   />
                   <span className="text-sm font-poppins text-foreground/80 leading-snug">
                     Pošalji i obaveštenje na telefone
                     <span className="block text-[12px] text-foreground/45">
-                      Za važne novosti: stiže svima, a dodir otvara Zajednicu.
+                      {devices === 0
+                        ? "Nijedan telefon još nije uključio obaveštenja (Expo Go se ne računa)."
+                        : "Za važne novosti: stiže svima odmah, a dodir otvara Zajednicu."}
                     </span>
                   </span>
                 </label>
 
+                {notify && (
+                  <div className="space-y-1.5">
+                    <label className="block">
+                      <span className="flex justify-between text-xs font-semibold font-poppins text-foreground/60 mb-1.5 px-1">
+                        Naslov obaveštenja <span className="tabular-nums">{title.length}/{PUSH_TITLE_MAX}</span>
+                      </span>
+                      <input
+                        value={title}
+                        onChange={(e) => { setTitle(e.target.value); setConfirming(false); }}
+                        maxLength={PUSH_TITLE_MAX}
+                        placeholder={NOTIFY_TITLE_DEFAULT}
+                        className={INPUT}
+                      />
+                    </label>
+                    <p className="text-[12px] font-poppins text-foreground/45 leading-snug px-1">
+                      Prazno = „{NOTIFY_TITLE_DEFAULT}“. Ispod naslova se vidi početak poruke, do {PUSH_BODY_MAX} znakova.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <p className="flex items-center gap-1.5 text-sm font-poppins text-foreground/70">
-                    <Users size={16} className="text-accent" />
-                    Piše kao „Infinity Laser Studio“
+                    {notify && devices !== null ? (
+                      <>
+                        <Smartphone size={16} className="text-accent" />
+                        Stiže na {devices} {plural(devices, "telefon", "telefona", "telefona")}
+                      </>
+                    ) : (
+                      <>
+                        <Users size={16} className="text-accent" />
+                        Piše kao „Infinity Laser Studio“
+                      </>
+                    )}
                   </p>
                   <button
                     type="submit"
                     disabled={sending || !body.trim()}
-                    className="inline-flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-bold font-poppins cursor-pointer transition-opacity disabled:opacity-40 disabled:cursor-not-allowed bg-accent text-on-accent hover:opacity-90"
+                    onBlur={() => setConfirming(false)}
+                    className={`inline-flex items-center gap-2 h-11 px-5 rounded-xl text-sm font-bold font-poppins cursor-pointer transition-opacity disabled:opacity-40 disabled:cursor-not-allowed ${
+                      confirming ? "bg-red-400 text-white" : "bg-accent text-on-accent hover:opacity-90"
+                    }`}
                   >
                     {notify ? <BellRing size={16} /> : <Send size={16} />}
-                    {sending ? "Objavljuje se…" : notify ? "Objavi i obavesti" : "Objavi"}
+                    {sending ? "Objavljuje se…" : confirming ? "Sigurno? Pošalji svima" : notify ? "Objavi i obavesti" : "Objavi"}
                   </button>
                 </div>
 
@@ -233,6 +292,10 @@ export default function ZajednicaPage() {
                   </p>
                 )}
               </form>
+              <p className="text-[12px] font-poppins text-foreground/45 mt-3 px-1 leading-snug">
+                Podsetnik dan pre termina, „za nedelju dana te čeka tretman“ i „vreme je za sledeći tretman“ (telo 6, lice 4
+                nedelje posle poslednjeg) idu sami, svaki dan u 17–18h.
+              </p>
             </section>
 
             <section>

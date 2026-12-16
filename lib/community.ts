@@ -1,7 +1,7 @@
 /**
  * Admin strana Zajednice mobilne aplikacije (/zajednica): poruke studija koje
  * klijentkinje čitaju u aplikaciji i na koje reaguju. Client-only.
- * Baza: sql/app_community.sql. Push uz poruku ide kroz /api/app/broadcast.
+ * Baza: sql/app_community.sql. Obaveštenje uz poruku ide kroz /api/app/broadcast.
  */
 import { supabase } from "@/lib/supabase";
 import { sendBroadcast, PUSH_BODY_MAX, type BroadcastResult } from "@/lib/appPush";
@@ -46,9 +46,15 @@ export async function deleteCommunity(id: string): Promise<boolean> {
   return !error && (d?.status === "ok" || d?.status === "not_found");
 }
 
-/** Obaveštenje na telefone: "Infinity Laser Studio" + početak poruke; dodir otvara Zajednicu. */
-export function notifyCommunity(body: string): Promise<BroadcastResult | null> {
+/** Naslov obaveštenja kad admin ne upiše svoj. */
+export const NOTIFY_TITLE_DEFAULT = "Infinity Laser Studio";
+
+/**
+ * Obaveštenje na telefone uz već objavljenu poruku `post`: naslov (prazan =
+ * "Infinity Laser Studio") + početak poruke u jednom redu; dodir otvara Zajednicu.
+ */
+export function notifyCommunity(post: string, title: string, body: string): Promise<BroadcastResult | null> {
   const flat = body.replace(/\s+/g, " ").trim();
   const text = flat.length > PUSH_BODY_MAX ? `${flat.slice(0, PUSH_BODY_MAX - 1).trimEnd()}…` : flat;
-  return sendBroadcast("Infinity Laser Studio", text, "zajednica");
+  return sendBroadcast({ title: title.trim() || NOTIFY_TITLE_DEFAULT, body: text, screen: "zajednica", post });
 }

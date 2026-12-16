@@ -3,7 +3,7 @@ import type { CommunityReaction } from "@/lib/community";
 
 /**
  * Reakcije klijentkinja na poruku u Zajednici mobilne aplikacije: emotikon i
- * broj, pa koliko je osoba reagovalo. Admin /zajednica i /obavestenja.
+ * broj, pa koliko je osoba reagovalo. Admin /zajednica.
  */
 export default function CommunityReactions({ reactions, people }: { reactions: CommunityReaction[]; people: number }) {
   return (

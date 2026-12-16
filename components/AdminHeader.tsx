@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Calendar, NotebookPen, PhoneCall, Wallet, Hourglass, Filter, BellRing, MessagesSquare, Gift, LogOut } from "lucide-react";
+import { Calendar, NotebookPen, PhoneCall, Wallet, Hourglass, Filter, MessagesSquare, Gift, LogOut } from "lucide-react";
 import AdminLocationSwitch from "@/components/AdminLocationSwitch";
 import type { LocationId } from "@/lib/locations";
 import { fetchUpitiOpenCount } from "@/lib/upiti";
@@ -15,7 +15,6 @@ const PAGES = [
   { key: "cekanje",  href: "/cekanje",  label: "Čekanje",    Icon: Hourglass },
   { key: "paketici", href: "/admin/paketici", label: "Paketići", Icon: Gift },
   { key: "fnl",      href: "/fnl",      label: "Funnel",     Icon: Filter    },
-  { key: "obavestenja", href: "/obavestenja", label: "Poruke", Icon: BellRing },
   { key: "zajednica", href: "/zajednica", label: "Zajednica", Icon: MessagesSquare },
 ] as const;
 

@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/admin", "/kartoni", "/upiti", "/finances", "/cekanje", "/fnl", "/obavestenja", "/api/"],
+        disallow: ["/admin", "/kartoni", "/upiti", "/finances", "/cekanje", "/fnl", "/zajednica", "/api/"],
       },
     ],
     sitemap: "https://www.infinitylaserstudio.com/sitemap.xml",

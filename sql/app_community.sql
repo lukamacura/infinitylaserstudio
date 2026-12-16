@@ -4,7 +4,8 @@
 -- i reaguju emotikonima.
 --
 --   • app_community_posts      - poruke studija
---   • app_community_reactions  - ko je na šta reagovao (jedan emotikon jednom)
+--   • app_community_reactions  - ko je na šta reagovao (jedna reakcija po
+--                                poruci, sql/app_reakcija_jedna.sql)
 --
 -- Bezbednost: kao sql/mobile_app.sql - tabele nemaju nijedan policy, čitaju se
 -- samo kroz funkcije. app_* gledaju auth.uid() (svako prijavljen u aplikaciji),
@@ -35,6 +36,8 @@ create table if not exists public.app_community_reactions (
   primary key (post_id, user_id, emoji)
 );
 create index if not exists app_community_reactions_user_idx on public.app_community_reactions (user_id);
+-- Jedna reakcija po osobi na poruku (sql/app_reakcija_jedna.sql).
+create unique index if not exists app_community_reactions_one_idx on public.app_community_reactions (post_id, user_id);
 
 alter table public.app_community_posts     enable row level security;
 alter table public.app_community_reactions enable row level security;
@@ -93,7 +96,7 @@ begin
   );
 end; $$;
 
-/** Dodaje ili skida njenu reakciju; vraća { status, reactions } te poruke. */
+/** Isti emotikon skida njenu reakciju, drugi je menja; vraća { status, reactions } te poruke. */
 create or replace function public.app_community_react(p_post uuid, p_emoji text)
 returns jsonb language plpgsql security definer set search_path to '' as $$
 declare
@@ -114,7 +117,8 @@ begin
   if not found then
     insert into public.app_community_reactions (post_id, user_id, emoji)
     values (p_post, v_uid, p_emoji)
-    on conflict do nothing;
+    on conflict (post_id, user_id) do update
+      set emoji = excluded.emoji, created_at = excluded.created_at;
   end if;
 
   return jsonb_build_object('status', 'ok', 'reactions', public.app_community_reactions_of(p_post, v_uid));

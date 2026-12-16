@@ -1,34 +1,20 @@
 /**
- * Admin strana push poruka mobilne aplikacije (/obavestenja): koliko telefona
- * ima aplikaciju i slanje poruke svima. Client-only. Server: app/api/app/broadcast,
+ * Obaveštenja na telefone za mobilnu aplikaciju: koliko telefona ih prima i
+ * slanje svima. Admin /zajednica. Client-only. Server: app/api/app/broadcast,
  * baza: sql/mobile_app.sql.
  */
 import { supabase } from "@/lib/supabase";
-import type { CommunityReaction } from "@/lib/community";
 
 /** iOS seče naslov posle ~60 znakova, a tekst na zaključanom ekranu posle ~200. */
 export const PUSH_TITLE_MAX = 60;
 export const PUSH_BODY_MAX = 200;
 
-/**
- * Poruka svima. Ista poruka je i u Zajednici aplikacije (okidač u bazi), pa
- * nosi i njene reakcije (sql/app_broadcast_reakcije.sql). Dok taj SQL nije
- * primenjen, post_id/reactions/people ne stižu (undefined).
- */
-export type Broadcast = {
-  note: string;
-  sent_at: string;
-  /** null: nije u Zajednici (poslata pre povezivanja ili obrisana u /zajednica). */
-  post_id?: string | null;
-  reactions?: CommunityReaction[];
-  people?: number;
-};
-
 export type PushStats = {
+  /** Telefoni koji primaju obaveštenja. */
   devices: number;
   accounts: number;
+  /** Nalozi povezani sa kartonom. */
   linked: number;
-  broadcasts: Broadcast[];
 };
 
 export async function fetchPushStats(): Promise<PushStats> {
@@ -36,22 +22,25 @@ export async function fetchPushStats(): Promise<PushStats> {
   if (error) throw error;
   const d = data as ({ status: string } & Partial<PushStats>) | null;
   if (!d || d.status !== "ok") throw new Error(d?.status ?? "no data");
-  return {
-    devices: d.devices ?? 0,
-    accounts: d.accounts ?? 0,
-    linked: d.linked ?? 0,
-    broadcasts: d.broadcasts ?? [],
-  };
+  return { devices: d.devices ?? 0, accounts: d.accounts ?? 0, linked: d.linked ?? 0 };
 }
 
 export type BroadcastResult = { sent: number; failed: number; removed: number };
 
-/** Ekran koji aplikacija otvori na dodir poruke (src/lib/push.ts u aplikaciji). */
 /** Ekrani aplikacije na koje poruka vodi (SCREENS u infinity-app/src/lib/push.ts). */
 export type PushScreen = "index" | "tretmani" | "zajednica" | "zakazi" | "pokloni";
 
-/** null = nije poslato (nema sesije, nema interneta ili server odbio). */
-export async function sendBroadcast(title: string, body: string, screen: PushScreen = "index"): Promise<BroadcastResult | null> {
+/**
+ * Obaveštenje svima. `post`: id poruke u Zajednici uz koju ide; bez njega
+ * baza naslov i tekst objavi kao novu poruku u Zajednici.
+ * null = nije poslato (nema sesije, nema interneta ili server odbio).
+ */
+export async function sendBroadcast(msg: {
+  title: string;
+  body: string;
+  screen?: PushScreen;
+  post?: string;
+}): Promise<BroadcastResult | null> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) return null;
@@ -59,7 +48,7 @@ export async function sendBroadcast(title: string, body: string, screen: PushScr
     const res = await fetch("/api/app/broadcast", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ title, body, screen }),
+      body: JSON.stringify({ screen: "index", ...msg }),
       signal: AbortSignal.timeout(60_000),
     });
     const json = (await res.json().catch(() => null)) as ({ ok: boolean } & BroadcastResult) | null;

@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["framer-motion", "lucide-react"],
   },
+  // Obaveštenja na telefone se šalju iz /zajednica (uz poruku u Zajednici).
+  async redirects() {
+    return [{ source: "/obavestenja", destination: "/zajednica", permanent: false }];
+  },
   async headers() {
     return [
       {
