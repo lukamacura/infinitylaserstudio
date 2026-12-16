@@ -28,6 +28,7 @@ import { announceStock } from "./stock";
 import { CONFETTI } from "./confetti";
 import SaveGiftImage from "../poklon/SaveGiftImage";
 import { lockBodyScroll, unlockBodyScroll } from "@/components/booking/shared";
+import { currentFbclid, paketicPurchaseData, paketicPurchaseEventId, trackPaketic } from "@/lib/metaPaketic";
 import {
   AMOUNTS, AMOUNT_EXAMPLES, AMOUNT_TIERS, CARD_PAYMENTS_ON, DEFAULT_AMOUNT, DEFAULT_SESSIONS,
   FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, POPULAR_PICKS,
@@ -155,6 +156,16 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
   // Every step starts at the top.
   useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [step]);
 
+  // ── Meta (lib/metaPaketic.ts) - each once per page load ──────────────────
+  // Mounted on the first opening and kept until the page is left.
+  const startSent = useRef(false);
+  const checkoutSent = useRef(false);
+  useEffect(() => {
+    if (!open || startSent.current) return;
+    startSent.current = true;
+    trackPaketic("PaketicStart");
+  }, [open]);
+
   function resetAll() {
     setStep("za"); setDir("fwd"); setVersion("zenska"); setMode("iznos"); setAmount(DEFAULT_AMOUNT);
     setPicked({ zenska: [], muska: [] }); setSessions(DEFAULT_SESSIONS);
@@ -176,6 +187,16 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
   const progress = step === "hvala" ? 1 : (idx + 1) / (flow.length + 1);
 
   function go(to: StepId, d: "fwd" | "back" = "fwd") {
+    if (to === "podaci" && !checkoutSent.current) {
+      checkoutSent.current = true;
+      // The offer as the footer shows it right now.
+      trackPaketic("PaketicCheckout", {
+        value: quote.ok ? quote.total : undefined,
+        currency: "RSD",
+        gift_version: version,
+        gift_mode: giftMode,
+      });
+    }
     setDir(d);
     setProblem(null);
     setStep(to);
@@ -245,17 +266,23 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
           ...form,
           from_name: signer.trim(),
           from_female: signerFemale,
+          // The ad click, for the purchase's server event (fbc).
+          fbclid: currentFbclid(),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         const remaining = typeof data.remaining === "number" && Number.isFinite(data.remaining) ? data.remaining : null;
         if (remaining != null) announceStock(remaining);
-        (window as Window & { fbq?: (...args: unknown[]) => void }).fbq?.(
-          "track", "Purchase",
-          { value: data.total, currency: "RSD", content_name: "Infinity paketić" },
-          { eventID: `paketic-${data.order_no}` },
-        );
+        // Browser copy only - /api/paketici sends the server copy under the same id.
+        const orderNo = Number(data.order_no);
+        if (Number.isFinite(orderNo)) {
+          trackPaketic(
+            "PaketicPurchase",
+            paketicPurchaseData({ orderNo, total: data.total, version, mode: giftMode, delivery, payment }),
+            { eventId: paketicPurchaseEventId(orderNo), capi: false },
+          );
+        }
         setDone({
           code: typeof data.code === "string" && data.code ? data.code : null,
           total: data.total,

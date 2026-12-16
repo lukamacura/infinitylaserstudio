@@ -43,7 +43,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Paketić u kalendaru | `components/AdminGiftBox.tsx` u detaljima termina (`app/admin/page.tsx`): šta je paketić, kupac, plaćen, šta je ovaj termin uzeo, koliko je ostalo |
 | QR kodovi za štampu | `scripts/kartice-qr.mjs` → `npm run kartice` → folder `kartice-qr/` |
 
-Meta događaji: `Purchase` (porudžbina, `GiftFlow.tsx`) i `VslPlay` (pušten video, `VslFrame.tsx`) – vidi `docs/meta_events.md`.
+Meta događaji: samo custom `Paketic…` (`PaketicView`, `PaketicVslPlay`, `PaketicVsl50`, `PaketicStart`, `PaketicCheckout`, `PaketicPurchase`), iz pregledača i sa servera sa istim ID-jem. Paketić **ne sme** da šalje standardni `Purchase` – on znači samo zakazan termin. Vidi `docs/meta_events.md`.
 
 ## Baza
 
@@ -124,7 +124,7 @@ Ako menjaš jedno, promeni i drugo:
 ## Pre lansiranja (otvoreno 16. 12. 2026)
 
 - Šifra je uklonjena 16. 12. 2026. Još stoji **`robots: noindex`** u `app/paketici/page.tsx` – skinuti kad treba da se vidi na Google-u.
-- Test porudžbine su obrisane 16. 12. 2026 i brojanje vraćeno na 1. Nove test porudžbine otkazati u adminu (ili obrisati).
+- Test porudžbine su obrisane 16. 12. 2026 i brojanje vraćeno na 1. Nove test porudžbine otkazati u adminu (ili obrisati) – **brojanje više ne vraćati na 1**: ID Meta kupovine je `paketic-<broj>`, pa bi prava porudžbina sa istim brojem u roku od 48 h bila odbačena kao duplikat test porudžbine.
 - Plaćanje karticom se pojavljuje tek sa `NEXT_PUBLIC_PAKETICI_KARTICA=1`.
 - Pouzeće: označiti **Plaćeno** čim kurir potvrdi isporuku – ne čekati uplatu kurirske službe, inače ona skenira a poklon još „nije aktiviran“.
 

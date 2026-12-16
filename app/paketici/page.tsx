@@ -10,6 +10,7 @@ import Garland from "./Garland";
 import Ornaments from "./Ornaments";
 import VslFrame from "./VslFrame";
 import LandingCta from "./LandingCta";
+import TrackView from "./TrackView";
 import Lights from "./Lights";
 import { SPARKLE } from "./GiftBox";
 import { loadGiftCatalog, loadGiftStock } from "@/lib/server/paketici";
@@ -81,6 +82,7 @@ export default async function PaketiciPage() {
 
   return (
     <main className={`pk ${caveat.variable} relative`}>
+      <TrackView />
       <Snow />
 
       <section className="pk-screen relative flex flex-col overflow-hidden px-4 pt-[calc(env(safe-area-inset-top)+2.6rem)] pb-[max(1rem,env(safe-area-inset-bottom))] min-[380px]:px-5">

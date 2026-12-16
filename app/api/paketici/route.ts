@@ -10,6 +10,10 @@ import { sendClientEmail } from "@/lib/email/send";
 import { SITE_URL } from "@/lib/seo";
 import { giftEmailHtml, giftEmailSubject, giftEmailText, type GiftOrderEmail } from "@/lib/email/paketiciEmail";
 import { giftCardPng } from "@/lib/server/giftCard";
+import { PAKETIC_PARAMS, paketicPurchaseData, paketicPurchaseEventId } from "@/lib/metaPaketic";
+import {
+  capiClientData, cleanFbclid, describeCapiResult, hashedBuyer, paketiciSourceUrl, sendCapiEvent,
+} from "@/lib/server/metaCapi";
 
 /**
  * Gift-box orders from /paketici.
@@ -22,7 +26,8 @@ import { giftCardPng } from "@/lib/server/giftCard";
  * Server-only env vars: SUPABASE_SERVICE_ROLE_KEY (to save), RESEND_API_KEY +
  * RESEND_FROM (the emails), BOOKING_NOTIFY_EMAIL (the studio's own email with
  * the whole order) and N8N_PAKETICI_WEBHOOK_URL (optional - posts the order
- * to the admin group).
+ * to the admin group). META_CAPI_ACCESS_TOKEN: the PaketicPurchase server event
+ * (lib/server/metaCapi.ts, docs/meta_events.md).
  */
 
 export async function GET() {
@@ -249,6 +254,38 @@ export async function POST(req: NextRequest) {
     }
     await Promise.allSettled(tasks);
   });
+
+  // ── Tell Meta ──────────────────────────────────────────────────────────────
+  // The purchase's server copy, under the browser's id (GiftFlow), so it counts
+  // once - and still arrives when he closes the phone right after PORUČI.
+  // After the answer: Meta must never slow down or fail an order.
+  if (Number.isFinite(orderNo)) {
+    const event = {
+      event_name: "PaketicPurchase",
+      event_time: Math.floor(Date.now() / 1000),
+      event_source_url: paketiciSourceUrl(req.headers.get("referer")),
+      action_source: "website",
+      event_id: paketicPurchaseEventId(orderNo),
+      user_data: {
+        ...hashedBuyer({
+          email, phone, name,
+          // The buyer's city as far as we know: where it goes by post; delivery and pickup are in Novi Sad.
+          city: delivery === "posta" ? city : "Novi Sad",
+        }),
+        ...capiClientData(req, cleanFbclid(b.fbclid)),
+      },
+      custom_data: {
+        ...PAKETIC_PARAMS,
+        ...paketicPurchaseData({ orderNo, total: quote.total, version, mode, delivery, payment }),
+      },
+    };
+    after(async () => {
+      const r = await sendCapiEvent(event, { timeoutMs: 8000 });
+      const line = `[paketici] Meta PaketicPurchase for order ${orderNo}: ${describeCapiResult(r)}`;
+      if (r.ok) console.log(line);
+      else console.error(line);
+    });
+  }
 
   return NextResponse.json({ ok: true, order_no: orderNo, remaining, total: quote.total, code });
 }

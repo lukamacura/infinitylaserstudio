@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Loader2, Play } from "lucide-react";
 import { SPARKLE } from "./GiftBox";
 import { VSL_ASPECT, VSL_MINUTES, VSL_YOUTUBE_ID } from "@/lib/paketici";
+import { trackPaketic } from "@/lib/metaPaketic";
 
 /** Gold sparkles twinkling at the frame's corners. */
 const SPARKLES = [
@@ -19,9 +20,14 @@ const SPARKLES = [
 // soon as it is ready, so one tap on the poster starts the video on phones
 // too (a plain autoplay iframe often waits for a second tap on iOS).
 
-interface YTPlayer { playVideo(): void; destroy(): void }
+interface YTPlayer { playVideo(): void; destroy(): void; getCurrentTime(): number; getDuration(): number }
 interface YTNamespace { Player: new (el: HTMLElement, opts: Record<string, unknown>) => YTPlayer }
-type YTWindow = Window & { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void; fbq?: (...args: unknown[]) => void };
+type YTWindow = Window & { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void };
+
+/** YT.PlayerState.PLAYING */
+const PLAYING = 1;
+/** How often the half-way mark is checked while the video plays. */
+const HALF_CHECK_MS = 2500;
 
 let api: Promise<YTNamespace> | null = null;
 
@@ -60,6 +66,30 @@ export default function VslFrame() {
   const [plain, setPlain] = useState(false);
   const slot = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
+  /** PaketicVsl50 - half the video watched, sent once. */
+  const halfSent = useRef(false);
+  const halfTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopHalfCheck = () => {
+    if (halfTimer.current) clearInterval(halfTimer.current);
+    halfTimer.current = null;
+  };
+
+  /** While it plays: has the viewer reached the middle? Stops on pause, end and unmount. */
+  function onPlayerState(e: { data: number; target: YTPlayer }) {
+    stopHalfCheck();
+    if (e.data !== PLAYING || halfSent.current) return;
+    halfTimer.current = setInterval(() => {
+      try {
+        const duration = e.target.getDuration();
+        if (duration > 0 && e.target.getCurrentTime() / duration >= 0.5) {
+          halfSent.current = true;
+          stopHalfCheck();
+          trackPaketic("PaketicVsl50");
+        }
+      } catch { stopHalfCheck(); }
+    }, HALF_CHECK_MS);
+  }
 
   const warm = () => { void loadYouTubeApi().catch(() => { /* a plain player on tap */ }); };
 
@@ -68,6 +98,7 @@ export default function VslFrame() {
     const t = setTimeout(warm, 4000);
     return () => {
       clearTimeout(t);
+      stopHalfCheck();
       player.current?.destroy();
     };
   }, []);
@@ -75,7 +106,7 @@ export default function VslFrame() {
   async function play() {
     if (state !== "poster") return;
     setState("loading");
-    (window as YTWindow).fbq?.("trackCustom", "VslPlay", { content_name: "Infinity paketić" });
+    trackPaketic("PaketicVslPlay");
     try {
       const YT = await loadYouTubeApi();
       if (!slot.current) return;
@@ -92,6 +123,7 @@ export default function VslFrame() {
             e.target.playVideo();
             setState("playing");
           },
+          onStateChange: onPlayerState,
         },
       });
     } catch {

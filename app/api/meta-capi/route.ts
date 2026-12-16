@@ -1,8 +1,9 @@
 import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-
-const PIXEL_ID = "924353527086297";
-const API_VERSION = "v21.0";
+import { PAKETIC_BROWSER_CAPI_EVENTS, type PaketicEvent } from "@/lib/metaPaketic";
+import {
+  capiClientData, cleanFbclid, paketiciSourceUrl, pickPaketicData, sendCapiEvent, type CapiEvent,
+} from "@/lib/server/metaCapi";
 
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -39,12 +40,31 @@ export async function POST(req: NextRequest) {
     value?: number;
     currency?: string;
     fbclid?: string;
+    /** Paketic events only (lib/metaPaketic.ts). */
+    custom_data?: unknown;
   };
 
   const { event_name, event_id, event_source_url, email, phone, value, currency, fbclid } = body;
 
   if (!event_name || !event_id) {
     return NextResponse.json({ ok: false, error: "Missing required fields" }, { status: 400 });
+  }
+
+  // Gift boxes (/paketici): only the known Paketic names, only their own
+  // fields, and the visitor's data from this request - never from the body.
+  if (/^paketic/i.test(event_name)) {
+    if (!PAKETIC_BROWSER_CAPI_EVENTS.includes(event_name as PaketicEvent) || typeof event_id !== "string" || event_id.length > 100) {
+      return NextResponse.json({ ok: false, error: "Unknown event" }, { status: 400 });
+    }
+    return send({
+      event_name,
+      event_time: Math.floor(Date.now() / 1000),
+      action_source: "website",
+      event_source_url: paketiciSourceUrl(event_source_url),
+      event_id,
+      user_data: capiClientData(req, cleanFbclid(fbclid)),
+      custom_data: pickPaketicData(body.custom_data),
+    });
   }
 
   // Read client info from incoming request headers
@@ -84,26 +104,17 @@ export async function POST(req: NextRequest) {
       : {}),
   };
 
-  try {
-    const res = await fetch(
-      `https://graph.facebook.com/${API_VERSION}/${PIXEL_ID}/events?access_token=${accessToken}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: [eventPayload] }),
-      }
-    );
+  return send(eventPayload);
+}
 
-    const json = await res.json();
-
-    if (!res.ok) {
-      console.error("[meta-capi] Meta API error:", json);
-      return NextResponse.json({ ok: false, error: json }, { status: 500 });
-    }
-
-    return NextResponse.json({ ok: true, result: json });
-  } catch (err) {
-    console.error("[meta-capi] fetch failed:", err);
-    return NextResponse.json({ ok: false, error: String(err) }, { status: 500 });
+/** One event to Meta (lib/server/metaCapi.ts), answered the way this route always has. */
+async function send(eventPayload: CapiEvent) {
+  const r = await sendCapiEvent(eventPayload);
+  if (r.ok) return NextResponse.json({ ok: true, result: r.json });
+  if ("json" in r) {
+    console.error("[meta-capi] Meta API error:", r.json);
+    return NextResponse.json({ ok: false, error: r.json }, { status: 500 });
   }
+  console.error("[meta-capi] fetch failed:", r.error);
+  return NextResponse.json({ ok: false, error: String(r.error) }, { status: 500 });
 }
