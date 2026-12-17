@@ -22,6 +22,8 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 - Na prvom koraku porudžbine piše samo **Za nju / Za njega** (bez opisa mašne).
 - Na delu za zakazivanje (stranica poklona) **nema broja telefona**. Telefon je samo na porukama o grešci (nepostojeći ili otkazan kod).
 - Brojač „Samo 50 paketića · još X“ na /paketici ostaje (to je preostala zaliha, ne broj paketića).
+- Izbor regija u porudžbini: kartice sa slikama regija (iste kao u formi za zakazivanje), bez brzih predloga („Najčešće“) – izbačeni 17. 12. 2026.
+- Kad je gratis isti tretman kao paketić (npr. Nausnice + brada × 6, Celo lice × 8, muški Pazuh × 6), kupcu i njoj piše **„+ 1 tretman gratis“** (6 + 1), ne dva puta isto ime (`bonusName`, `repeat`). Studio (admin, mejl studiju, Telegram, beleška na terminu) i dalje vidi pravo ime tretmana.
 
 ## Tok i fajlovi
 
@@ -78,7 +80,7 @@ poklon-nz7rc6llzp-ib-15000-12000
 |---|---|
 | Iznos | Svaka poseta skida cenu sa iznosa; ako je ostalo manje od cene, razliku plaća u studiju |
 | Regije / paket (2–8, paketi 3·6·8) | Svaki termin troši 1 tretman; termin mora da sadrži sve regije iz paketića |
-| Gratis tretman | Jednom, uz bilo koji termin |
+| Gratis tretman | Jednom, uz bilo koji termin – osim kad pokriva istu kožu kao tretman iz paketića (isti tretman, ili ga već pokriva Celo telo / Celo lice, ili dva tretmana lica): tada ide na svoj termin, forma (`BookingModal`, `voucherClash`) ne pušta oba na isti termin, jer bi gratis propao |
 | Otkazan termin | Sam vraća tretman ili iznos – nema ručne korekcije |
 
 - `gift_voucher_state(kod)` – ono što forma za zakazivanje sme da zna (sadržaj i šta je ostalo, bez podataka kupca); anon može da je zove.

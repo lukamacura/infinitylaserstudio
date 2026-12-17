@@ -511,6 +511,20 @@ function SafetyInfo({ onClose, accentHex }: { onClose: () => void; accentHex: st
 }
 
 /**
+ * Two regions treat (some of) the same skin: the same region, one "Celo telo"
+ * or "Celo lice" already covers, or two face regions ("Lice" and "1/2 lica").
+ */
+function regionsOverlap(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  const face = (n: string) => /\blic[ea]\b/.test(n);
+  return x === y
+    || (isFullBody(a) && !isAllowedWithFullBody(b)) || (isFullBody(b) && !isAllowedWithFullBody(a))
+    || (isFullFace(a) && isCoveredByFullFace(b)) || (isFullFace(b) && isCoveredByFullFace(a))
+    || (face(x) && face(y));
+}
+
+/**
  * The gift box at the top of the form (?poklon=, lib/giftPromo.ts): which box,
  * what is left, and - while regions are picked - switches for its treatment
  * and its free treatment. A box that can't be used says why and steps aside.
@@ -802,7 +816,21 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     applyComboRules(services.filter((s) => ids.includes(s.id)), services).effective.reduce((sum, s) => sum + s.price, 0);
   const voucherSessionOn = !!voucher && voucher.mode !== "iznos" && voucher.sessionsLeft > 0 &&
     voucherSessionWanted && voucherHolds(voucher.regionIds);
-  const voucherBonusOn = !!voucher && voucher.bonusLeft && voucherBonusWanted && voucherHolds(voucher.bonusIds);
+  /**
+   * The free treatment covers skin the box's treatment already does (Nausnice +
+   * brada × 6 with Nausnice + brada free, Celo telo with Pazuh free): on one
+   * visit it would be used up for nothing, so it gets a visit of its own - the
+   * two never share one, and turning one on turns the other off.
+   */
+  const voucherClash = !!voucher && voucher.mode !== "iznos" && voucher.bonusIds.some((b) => {
+    const bonusName = services.find((s) => s.id === b)?.name;
+    return !!bonusName && voucher.regionIds.some((r) => {
+      const regionName = services.find((s) => s.id === r)?.name;
+      return !!regionName && regionsOverlap(bonusName, regionName);
+    });
+  });
+  const voucherBonusOn = !!voucher && voucher.bonusLeft && voucherBonusWanted && voucherHolds(voucher.bonusIds) &&
+    !(voucherClash && voucherSessionOn);
   /** Regions the box pays for on this visit - they stay in the basket. */
   const voucherLocked = [
     ...(voucherSessionOn ? voucher!.regionIds : []),
@@ -1524,9 +1552,15 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     if (!voucher) return;
     const on = !voucherSessionOn;
     setVoucherSessionWanted(on);
-    const keep = voucherBonusOn ? voucher.bonusIds : [];
+    // The free treatment on the same skin waits for a visit of its own.
+    const dropBonus = on && voucherClash;
+    if (dropBonus) setVoucherBonusWanted(false);
+    const keep = voucherBonusOn && !dropBonus ? voucher.bonusIds : [];
     setSelectedIds((prev) => on
-      ? [...new Set([...voucher.regionIds, ...prev])]
+      ? [...new Set([
+        ...voucher.regionIds,
+        ...(dropBonus && voucherBonusOn ? prev.filter((id) => !voucher.bonusIds.includes(id)) : prev),
+      ])]
       : prev.filter((id) => !voucher.regionIds.includes(id) || keep.includes(id)));
     if (on) setPinnedIds((prev) => [...new Set([...voucher.regionIds, ...prev])]);
   }
@@ -1536,13 +1570,17 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     if (!voucher) return;
     const on = !voucherBonusOn;
     setVoucherBonusWanted(on);
-    const keep = voucherSessionOn ? voucher.regionIds : [];
+    // On the same skin as the box's treatment it takes this visit instead of it.
+    const dropSession = on && voucherClash;
+    if (dropSession) setVoucherSessionWanted(false);
+    const keep = voucherSessionOn && !dropSession ? voucher.regionIds : [];
     setSelectedIds((prev) => {
       if (!on) return prev.filter((id) => !voucher.bonusIds.includes(id) || keep.includes(id));
+      const base = dropSession && voucherSessionOn ? prev.filter((id) => !voucher.regionIds.includes(id)) : prev;
       // "Celo lice" as the gift takes the place of earrings and chin, like a tap on it would.
       const nameOf = (id: string) => services.find((x) => x.id === id)?.name ?? "";
       const full = voucher.bonusIds.some((id) => isFullFace(nameOf(id)));
-      const rest = full ? prev.filter((id) => !isCoveredByFullFace(nameOf(id)) || keep.includes(id)) : prev;
+      const rest = full ? base.filter((id) => !isCoveredByFullFace(nameOf(id)) || keep.includes(id)) : base;
       return [...new Set([...voucher.bonusIds, ...rest])];
     });
     if (on) setPinnedIds((prev) => [...new Set([...voucher.bonusIds, ...prev])]);

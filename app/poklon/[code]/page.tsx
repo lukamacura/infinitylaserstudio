@@ -10,7 +10,7 @@ import GiftReveal from "../GiftReveal";
 import SaveGiftImage from "../SaveGiftImage";
 import GiftNotice from "../GiftNotice";
 import { loadGiftVoucher, type GiftVoucher } from "@/lib/server/paketici";
-import { formatRsd, giftFromLine, normalizeGiftCode, treatmentsWord } from "@/lib/paketici";
+import { bonusName as giftBonusName, formatRsd, giftFromLine, normalizeGiftCode, treatmentsWord } from "@/lib/paketici";
 import { getLocation, isLocationId } from "@/lib/locations";
 import { giftBookingPath } from "@/lib/giftPromo";
 
@@ -78,7 +78,7 @@ function Voucher({ v }: { v: GiftVoucher }) {
   const started = v.visits.length > 0;
   const mainLeft = isAmount ? v.balance > 0 : v.sessionsLeft > 0;
   const anyLeft = mainLeft || v.bonusLeft;
-  const bonusName = v.bonus?.toLowerCase() ?? "";
+  const bonusName = v.bonus ? giftBonusName({ label: v.bonus, repeat: v.bonusRepeat }).toLowerCase() : "";
   const bonusVisit = v.visits.find((t) => t.bonus);
 
   return (
@@ -147,7 +147,7 @@ function Voucher({ v }: { v: GiftVoucher }) {
             style={{ "--glow": "var(--accent)" } as CSSProperties}
           >
             <CalendarDays size={19} />
-            {mainLeft ? (started ? "Zakaži sledeći tretman" : "Zakaži svoj prvi tretman") : `Zakaži gratis ${bonusName}`}
+            {mainLeft ? (started ? "Zakaži sledeći tretman" : "Zakaži svoj prvi tretman") : v.bonusRepeat ? "Zakaži gratis tretman" : `Zakaži gratis ${bonusName}`}
           </Link>
           <p className="mt-2 text-center font-poppins text-[13px] text-foreground/60">
             {!mainLeft ? "Gratis - u studiju ne plaćaš ništa."

@@ -194,6 +194,7 @@ export async function POST(req: NextRequest) {
       fromName: signedBy, fromFemale,
       cardCid: card ? CARD_CID : null,
       bonus: quote.bonus?.label ?? null,
+      bonusRepeat: quote.bonus?.repeat ?? false,
       total: quote.total,
       occasion, dedication, delivery, payment,
       name, phone,

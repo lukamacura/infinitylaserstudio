@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import { formatNumber, type Delivery, type GiftMode, type GiftQuote, type GiftVersion, type Payment } from "@/lib/paketici";
+import { bonusName, formatNumber, type Delivery, type GiftMode, type GiftQuote, type GiftVersion, type Payment } from "@/lib/paketici";
 
 /** Place in the writing order (`--w`, see `.notes-*` in globals.css). */
 function write(i: number): CSSProperties {
@@ -119,7 +119,7 @@ export default function GiftSheet(p: GiftSheetProps) {
         {/* The free treatment, added in red pen */}
         {quote.bonus && (
           <p className="notes-write mt-1 origin-left -rotate-2 text-xl font-bold leading-none text-(--pen) sm:text-2xl" style={write(wBonus)}>
-            ↳ + {quote.bonus.label.toLowerCase()} gratis
+            ↳ + {bonusName(quote.bonus).toLowerCase()} gratis
           </p>
         )}
 

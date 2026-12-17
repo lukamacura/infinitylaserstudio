@@ -18,7 +18,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import Link from "next/link";
 import {
   ArrowLeft, Check, ChevronRight, Coins, CreditCard, Download, Gift, Layers, Loader2, Minus,
-  Package, Plus, ScanLine, Send, Sparkles, Store, Truck, Wallet, X,
+  Package, Plus, ScanLine, Send, Store, Truck, Wallet, X,
 } from "lucide-react";
 import GiftBox from "./GiftBox";
 import GiftSheet from "./GiftSheet";
@@ -27,14 +27,17 @@ import Snow from "./Snow";
 import { announceStock } from "./stock";
 import { CONFETTI } from "./confetti";
 import SaveGiftImage from "../poklon/SaveGiftImage";
-import { lockBodyScroll, unlockBodyScroll } from "@/components/booking/shared";
+import {
+  CARD_IN_MS, HERO_THUMB_SIZES, RegionThumb, THUMB_SIZES, getIcon, getRegionArt, isFullBody,
+  lockBodyScroll, preloadRegionArt, unlockBodyScroll,
+} from "@/components/booking/shared";
 import { currentFbclid, paketicPurchaseData, paketicPurchaseEventId, trackPaketic } from "@/lib/metaPaketic";
 import {
   AMOUNTS, AMOUNT_EXAMPLES, AMOUNT_TIERS, CARD_PAYMENTS_ON, DEFAULT_AMOUNT, DEFAULT_SESSIONS,
-  FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, POPULAR_PICKS,
-  bonusFor, displayName, firstWord, formatGiftCode, formatNumber, formatRsd, giftFromLine, idsByNames, pickableRegions, quoteGift,
+  FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, VERSION_GENDER,
+  bonusFor, bonusName, displayName, firstWord, formatGiftCode, formatNumber, formatRsd, giftFromLine, idsByNames, pickableRegions, quoteGift,
   regionsPrice, tierForAmount, tierForSessions, toggleRegion, voucherImagePath,
-  type Delivery, type GiftCatalog, type GiftMode, type GiftQuote, type GiftService, type GiftVersion,
+  type Bonus, type Delivery, type GiftCatalog, type GiftMode, type GiftQuote, type GiftService, type GiftVersion,
   type Payment, type Tier,
 } from "@/lib/paketici";
 
@@ -220,7 +223,12 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
     moving.current = true;
     setTimeout(() => { moving.current = false; move(); }, TAP_BEAT_MS);
   }
-  function pickVersion(v: GiftVersion) { setVersion(v); afterBeat(() => next()); }
+  function pickVersion(v: GiftVersion) {
+    // Region artwork warms up at idle while the next step is read.
+    preloadRegionArt(VERSION_GENDER[v]);
+    setVersion(v);
+    afterBeat(() => next());
+  }
   function pickMode(m: Mode) { setMode(m); afterBeat(() => next(m)); }
   function pickDelivery(d: Delivery) { setDelivery(d); afterBeat(() => next()); }
 
@@ -325,7 +333,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
   const totalLine = quote.ok ? (
     <div className="mb-2.5 flex items-baseline justify-between gap-3 font-poppins">
       <span className="min-w-0 truncate text-[13px] text-foreground/55">
-        Ukupno{quote.bonus && <span className="text-accent"> · + {quote.bonus.label.toLowerCase()} gratis</span>}
+        Ukupno{quote.bonus && <span className="text-accent"> · + {bonusName(quote.bonus).toLowerCase()} gratis</span>}
       </span>
       <span className="shrink-0 text-lg font-bold text-accent tabular-nums">{formatRsd(quote.total)}</span>
     </div>
@@ -481,11 +489,12 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
                   setSessions={setSessions}
                   regionIds={regionIds}
                   services={services}
-                  bonus={bonusFor(version, tierForSessions(sessions), services)?.label ?? null}
+                  bonus={bonusLabel(bonusFor(version, tierForSessions(sessions), services, regionIds))}
                 />
                 <BonusTrack
                   version={version}
                   services={services}
+                  regionIds={regionIds}
                   tier={tierForSessions(sessions)}
                   at={(t) => `${t} tretmana`}
                   onPick={setSessions}
@@ -652,6 +661,9 @@ function sliderIdx(p: number): number {
  * The free treatment the choice brings right now - a big glowing badge that
  * pops whenever it changes. Below the first step: what unlocks one.
  */
+/** The chip's text for a free treatment; null when there is none yet. */
+const bonusLabel = (b: Bonus | null) => (b ? bonusName(b) : null);
+
 function BonusChip({ label, hint }: { label: string | null; hint: string }) {
   if (!label) {
     return (
@@ -765,69 +777,54 @@ function AmountPicker({ version, services, amount, setAmount }: {
   );
 }
 
+/** Every region as a tile with its artwork - the same posters as the booking modal. */
 function RegionPicker({ version, services, ids, setIds }: {
   version: GiftVersion; services: GiftService[]; ids: string[]; setIds: (ids: string[]) => void;
 }) {
   const regions = pickableRegions(services);
-  const picks = POPULAR_PICKS[version]
-    .map((p) => ({ label: p.label, ids: idsByNames(p.names, services) }))
-    .filter((p) => p.ids.length > 0);
-  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const gender = VERSION_GENDER[version];
 
   return (
-    <div className="pt-1">
-      {picks.length > 0 && (
-        <>
-          <p className="font-poppins text-eyebrow uppercase tracking-[0.16em] text-foreground/45">Najčešće</p>
-          {/* Room above and below for the chosen chip's glow - the row scrolls, so it clips. */}
-          <div className="pk-noscroll -mx-4 flex gap-2 overflow-x-auto px-4 py-3">
-            {picks.map((p, i) => {
-              const on = same(ids, p.ids);
-              return (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => setIds(p.ids)}
-                  aria-pressed={on}
-                  style={{ ...CARD_IN(i), "--glow": "var(--accent)" } as CSSProperties}
-                  className={`bm-card-in relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 font-poppins text-[14px] transition-colors cursor-pointer ${
-                    on ? "glow-halo metal font-semibold" : "border border-accent/40 text-accent shadow-[0_0_12px_rgba(217,180,111,0.2)]"
-                  }`}
-                >
-                  <Sparkles size={14} /> {p.label}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      <p className="mt-1 font-poppins text-eyebrow uppercase tracking-[0.16em] text-foreground/45">Sve regije</p>
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        {regions.map((r, i) => {
-          const on = ids.includes(r.id);
-          return (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => setIds(toggleRegion(ids, r.id, services))}
-              aria-pressed={on}
-              style={{ ...CARD_IN(i), "--glow": "var(--accent)" } as CSSProperties}
-              className={`bm-card-in relative rounded-2xl border px-2 py-2.5 text-center transition-colors duration-150 cursor-pointer ${
-                on ? "glow-halo border-accent bg-accent/12" : "glow-card border-foreground/10 bg-foreground/[0.03]"
-              }`}
-            >
-              {on && (
-                <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-on-accent">
-                  <Check size={12} strokeWidth={3} />
-                </span>
-              )}
-              <span className="block truncate font-poppins text-[14px] font-medium text-foreground">{r.name}</span>
-              <span className="block font-poppins text-[11px] text-foreground/50 tabular-nums">{formatNumber(r.price)}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="mt-1 grid grid-cols-3 gap-2 pt-1">
+      {regions.map((r, i) => {
+        const on = ids.includes(r.id);
+        const art = getRegionArt(r.name, gender);
+        const Icon = getIcon(r.name);
+        return (
+          <button
+            key={r.id}
+            type="button"
+            onClick={() => setIds(toggleRegion(ids, r.id, services))}
+            aria-pressed={on}
+            style={{ ...CARD_IN(i), "--glow": "var(--accent)" } as CSSProperties}
+            className={`bm-card-in group relative flex flex-col items-center rounded-2xl border px-1.5 pt-2 pb-2.5 text-center transition-colors duration-150 cursor-pointer ${
+              on ? "glow-halo border-accent bg-accent/12" : "glow-card border-foreground/10 bg-foreground/[0.03]"
+            }`}
+          >
+            {on && (
+              <span className="absolute -right-1 -top-1 z-[1] flex h-5 w-5 items-center justify-center rounded-full bg-accent text-on-accent">
+                <Check size={12} strokeWidth={3} />
+              </span>
+            )}
+            {art ? (
+              <RegionThumb
+                art={art}
+                selected={on}
+                // Same `sizes` as preloadRegionArt, so the preload is a cache hit.
+                sizes={isFullBody(r.name) ? HERO_THUMB_SIZES : THUMB_SIZES}
+                revealDelay={Math.min(i, 5) * 60 + CARD_IN_MS}
+                className="h-[4.5rem] w-[4.5rem] sm:h-24 sm:w-24"
+              />
+            ) : (
+              <span className="flex h-[4.5rem] w-[4.5rem] items-center justify-center sm:h-24 sm:w-24">
+                <Icon size={26} className={on ? "text-accent" : "text-foreground/40"} />
+              </span>
+            )}
+            <span className="mt-1 block w-full truncate font-poppins text-[14px] font-medium text-foreground">{r.name}</span>
+            <span className="block font-poppins text-[11px] text-foreground/50 tabular-nums">{formatNumber(r.price)}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -865,8 +862,9 @@ function SessionsPicker({ sessions, setSessions, regionIds, services, bonus }: {
  * are crossed out (replaced), the ones above wait in dashed gold. A tap on a
  * tile moves the choice to that step.
  */
-function BonusTrack({ version, services, tier, at, onPick }: {
-  version: GiftVersion; services: GiftService[]; tier: Tier; at: (t: 3 | 6 | 8) => string; onPick: (t: 3 | 6 | 8) => void;
+function BonusTrack({ version, services, regionIds = [], tier, at, onPick }: {
+  version: GiftVersion; services: GiftService[]; regionIds?: string[]; tier: Tier;
+  at: (t: 3 | 6 | 8) => string; onPick: (t: 3 | 6 | 8) => void;
 }) {
   return (
     <div className="mt-6">
@@ -875,7 +873,7 @@ function BonusTrack({ version, services, tier, at, onPick }: {
         {PACKAGE_SIZES.map((t) => {
           const reached = tier >= t;
           const current = tier === t;
-          const b = bonusFor(version, t, services);
+          const b = bonusFor(version, t, services, regionIds);
           return (
             <button
               key={t}
@@ -903,7 +901,7 @@ function BonusTrack({ version, services, tier, at, onPick }: {
               <span className={`mt-2 font-poppins text-[12.5px] leading-tight ${
                 current ? "font-semibold text-accent" : reached ? "text-foreground/40 line-through decoration-foreground/30" : "font-medium text-foreground/85"
               }`}>
-                {b?.label}
+                {b && (b.repeat ? "+1 tretman" : b.label)}
               </span>
               <span className="mt-0.5 font-poppins text-[10.5px] text-foreground/45 tabular-nums">{at(t)}</span>
             </button>

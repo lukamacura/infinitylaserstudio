@@ -6,7 +6,7 @@
  */
 import { getLocation } from "@/lib/locations";
 import {
-  DELIVERY_LABEL, PAYMENT_LABEL, VERSION_LABEL, formatGiftCode, formatRsd,
+  DELIVERY_LABEL, PAYMENT_LABEL, VERSION_LABEL, bonusName, formatGiftCode, formatRsd,
   voucherQrPath, voucherTicketPath,
   type Delivery, type Occasion, type Payment, type GiftVersion,
 } from "@/lib/paketici";
@@ -29,6 +29,8 @@ export interface GiftOrderEmail {
   version: GiftVersion;
   summary: string;
   bonus: string | null;
+  /** The free treatment repeats the box - the buyer reads "+ 1 tretman gratis" (bonusName). */
+  bonusRepeat: boolean;
   total: number;
   occasion: Occasion;
   dedication: string;
@@ -75,7 +77,7 @@ function studioRows(d: GiftOrderEmail): [string, string][] {
 function buyerRows(d: GiftOrderEmail): [string, string][] {
   const pay = d.payment === "kartica" ? "karticom" : d.delivery === "studio" ? "plaćaš u studiju" : "pouzećem";
   return [
-    ["Poklon", d.bonus ? `${d.summary} + ${d.bonus.toLowerCase()} gratis` : d.summary],
+    ["Poklon", d.bonus ? `${d.summary} + ${bonusName({ label: d.bonus, repeat: d.bonusRepeat }).toLowerCase()} gratis` : d.summary],
     ["Ukupno", `${formatRsd(d.total)}, ${pay}`],
     [d.delivery === "studio" ? "Preuzimanje" : "Dostava", whereLine(d)],
   ];

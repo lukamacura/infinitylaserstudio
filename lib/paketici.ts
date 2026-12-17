@@ -118,13 +118,33 @@ export interface Bonus {
    * the list has no such treatment.
    */
   ids: string[];
+  /** The box's own treatment once more (Nausnice + brada × 6 with Nausnice + brada free) - see bonusName. */
+  repeat: boolean;
 }
 
-export function bonusFor(version: GiftVersion, tier: Tier, services: GiftService[]): Bonus | null {
+/** `regionIds` - the box's regions, to tell when the free treatment repeats them. */
+export function bonusFor(version: GiftVersion, tier: Tier, services: GiftService[], regionIds: readonly string[] = []): Bonus | null {
   if (tier === 0) return null;
   const b = BONUS_LADDER[version][tier];
   const svc = services.find((s) => s.name.trim().toLowerCase() === b.service);
-  return { tier, label: b.label, value: svc?.price ?? null, ids: bonusRegionIds(b.service, services) };
+  const ids = bonusRegionIds(b.service, services);
+  return { tier, label: b.label, value: svc?.price ?? null, ids, repeat: bonusRepeatsBox(ids, regionIds) };
+}
+
+/** The free treatment covers exactly the box's regions - it is one more of the same treatment. */
+export function bonusRepeatsBox(bonusIds: readonly string[], regionIds: readonly string[]): boolean {
+  const a = new Set(bonusIds);
+  const b = new Set(regionIds);
+  return a.size > 0 && a.size === b.size && [...a].every((id) => b.has(id));
+}
+
+/**
+ * The free treatment as the buyer and she read it. When it repeats the box,
+ * "Nausnice + brada × 6 + nausnice + brada gratis" reads like a mistake - it
+ * is "+ 1 tretman gratis" (6 + 1). The studio's views keep the real name.
+ */
+export function bonusName(b: { label: string; repeat: boolean }): string {
+  return b.repeat ? "1 tretman" : b.label;
 }
 
 function bonusRegionIds(service: string, services: GiftService[]): string[] {
@@ -244,7 +264,7 @@ export function quoteGift(sel: GiftSelection, services: GiftService[]): GiftQuot
   if (total < MIN_TOTAL) return { ok: false, reason: "min" };
   const tier = tierForSessions(n);
   return {
-    ok: true, total, tier, bonus: bonusFor(sel.version, tier, services),
+    ok: true, total, tier, bonus: bonusFor(sel.version, tier, services, known),
     sessions: n, perSession, regions: names, regionIds: known,
   };
 }
@@ -348,25 +368,15 @@ export const VERSION_GENDER: Record<GiftVersion, "zene" | "muskarci"> = {
 };
 
 /**
- * Most bought packages so far (confirmed bookings, Apr–Nov 2026): Celo telo,
- * then Noge + Intima for women; Leđa for men. Shown as quick picks.
+ * "Dovoljno za…" under the amount slider - the most bought packages so far
+ * (confirmed bookings, Apr–Nov 2026) plus one small region.
  */
-export const POPULAR_PICKS: Record<GiftVersion, { label: string; names: string[] }[]> = {
-  zenska: [
-    { label: "Celo telo", names: ["celo telo"] },
-    { label: "Noge + intima", names: ["noge", "intima"] },
-    { label: "Pazuh + noge + intima", names: ["pazuh", "noge", "intima"] },
-  ],
-  muska: [{ label: "Leđa", names: ["leđa"] }],
-};
-
-/** "Dovoljno za…" under the amount slider - the same choices as POPULAR_PICKS plus one small region. */
 export const AMOUNT_EXAMPLES: Record<GiftVersion, string[][]> = {
   zenska: [["celo telo"], ["noge", "intima"], ["pazuh"]],
   muska: [["leđa"], ["stomak", "grudi"], ["pazuh"]],
 };
 
-/** Ids for a list of names (exact, lower case) - quick picks and examples. */
+/** Ids for a list of names (exact, lower case) - the amount examples. */
 export function idsByNames(names: string[], services: GiftService[]): string[] {
   const out: string[] = [];
   for (const n of names) {

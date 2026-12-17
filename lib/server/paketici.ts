@@ -7,7 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { fetchPriceRows, PriceBook } from "@/lib/prices";
 import { parseGiftPromo } from "@/lib/giftPromo";
 import {
-  GIFT_LOCATION, VERSION_GENDER, displayName, firstWord, type GiftCatalog, type GiftMode, type GiftService, type GiftVersion,
+  GIFT_LOCATION, VERSION_GENDER, bonusRepeatsBox, displayName, firstWord, type GiftCatalog, type GiftMode, type GiftService, type GiftVersion,
 } from "@/lib/paketici";
 
 /** Every active treatment of both lists at today's Novi Sad price; null if the read failed. */
@@ -56,6 +56,8 @@ export interface GiftVoucher {
   balance: number;
   /** The free treatment is not booked yet. */
   bonusLeft: boolean;
+  /** The free treatment is the box's own treatment once more - named "1 tretman" (bonusName). */
+  bonusRepeat: boolean;
   /** Visits booked with the box (confirmed), oldest first. */
   visits: GiftVisit[];
 }
@@ -176,6 +178,7 @@ export async function loadGiftVoucher(code: string): Promise<GiftVoucher | null 
     sessionsLeft: isAmount || regionIds.length === 0 ? 0 : Math.max(0, (sessions ?? 0) - sessionsUsed),
     balance: isAmount ? Math.max(0, Number(r.total) - amountUsed) : 0,
     bonusLeft: bonusIds.length > 0 && !bonusUsed,
+    bonusRepeat: bonusRepeatsBox(bonusIds.map(String), regionIds.map(String)),
     visits,
   };
 }
