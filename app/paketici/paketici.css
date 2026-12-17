@@ -1,5 +1,6 @@
 /* ── Infinity paketići (/paketici) ─────────────────────────────────────────────
-   One screen (headline, VSL, button) that opens the order as steps in a
+   One screen (headline, VSL, button), then the box (a clip of it opened,
+   three steps, the button again). Every button opens the order as steps in a
    full-screen sheet, like the booking modal. The page keeps the site's
    midnight plum but trades rose gold for champagne gold - the box's own
    colours (beige + gold). Everything that reads `--accent` (.metal, .cta-halo,
@@ -138,6 +139,49 @@
   to   { transform: scale(1.07); }
 }
 .pk-kenburns { animation: pkKenBurns 12s ease-in-out infinite alternate; }
+
+/* The box clip's frame is 9:16: the spinning square must reach its far
+   corners (diagonal ≈ 2.04 × width). */
+.pk-box-ring { border-radius: 24px; }
+.pk-box-ring::before { width: 215%; }
+
+/* ── The second screen (#kutija) ──────────────────────────────────────────────
+   A still warm glow behind the box clip, and each half rising in as it is
+   scrolled into view - scroll-driven, no JS; where the browser cannot do
+   that, it simply stands there. */
+.pk-box-spot {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  width: min(130vw, 760px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 13%, transparent), transparent 60%);
+  pointer-events: none;
+}
+
+@media (min-width: 64rem) {
+  .pk-box-spot { left: 30%; top: 50%; }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .pk-rise {
+      animation: pkIn linear both;
+      animation-timeline: view();
+      animation-range: entry 5% entry 55%;
+    }
+  }
+}
+
+/* "Šta je u kutiji?" - the arrow under it bobs down now and then. */
+@keyframes pkNudge {
+  0%, 60%, 100% { transform: translateY(0); }
+  75% { transform: translateY(4px); }
+  88% { transform: translateY(-1px); }
+}
+.pk-nudge { animation: pkNudge 2.4s ease-in-out 1.6s infinite; }
 
 /* Rings spreading from the play button. */
 @keyframes pkPing {
@@ -619,7 +663,7 @@
   .pk-bulb::after { animation: none; opacity: 0.75; }
   .pk-confetti { display: none; }
   .pk-in, .pk-in-pop, .pk-in-zoom, .pk-spot, .pk-shine-text, .pk-spin,
-  .pk-kenburns, .pk-cta-gift, .pk-cta-arrow { animation: none !important; }
+  .pk-kenburns, .pk-cta-gift, .pk-cta-arrow, .pk-nudge { animation: none !important; }
   .pk-cta-aura { animation: none; opacity: 0.8; }
   .pk-live, .pk-ping, .pk-cta-ring, .pk-cta-shine, .pk-cta-star,
   .pk-vsl-ring::before { display: none; }

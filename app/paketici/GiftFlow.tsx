@@ -37,7 +37,7 @@ import {
   FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, VERSION_GENDER,
   bonusFor, bonusName, displayName, firstWord, formatGiftCode, formatNumber, formatRsd, giftFromLine, idsByNames, pickableRegions, quoteGift,
   regionsPrice, tierForAmount, tierForSessions, toggleRegion, voucherImagePath,
-  type Bonus, type Delivery, type GiftCatalog, type GiftMode, type GiftQuote, type GiftService, type GiftVersion,
+  type Delivery, type GiftCatalog, type GiftMode, type GiftQuote, type GiftService, type GiftVersion,
   type Payment, type Tier,
 } from "@/lib/paketici";
 
@@ -85,8 +85,8 @@ const TAP_BEAT_MS = 170;
 
 const FIELD_MESSAGES = {
   name: "Upiši ime i prezime.",
-  phone: "Upiši broj telefona - na njega potvrđujemo porudžbinu.",
-  email: "Upiši ispravan email - tu ti šaljemo QR kod paketića.",
+  phone: "Upiši broj telefona.",
+  email: "Upiši ispravan email.",
   address: "Upiši ulicu i broj.",
   city: "Upiši mesto.",
   postal_code: "Upiši poštanski broj.",
@@ -230,7 +230,12 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
     afterBeat(() => next());
   }
   function pickMode(m: Mode) { setMode(m); afterBeat(() => next(m)); }
-  function pickDelivery(d: Delivery) { setDelivery(d); afterBeat(() => next()); }
+  function pickDelivery(d: Delivery) {
+    // The form changes with the delivery - no red lines left from the last attempt.
+    setErrors({});
+    setDelivery(d);
+    afterBeat(() => next());
+  }
 
   function setField(k: keyof typeof EMPTY_FORM, v: string) {
     setForm((s) => ({ ...s, [k]: v }));
@@ -323,8 +328,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
   // ── The question, and at most one short line under it ─────────────────────
   const question = step === "podaci" ? DETAILS_QUESTION[delivery] : QUESTION[step];
   const hint =
-    step === "iznos" ? `${her === "ona" ? "Ona" : "On"} bira tretmane u studiju.`
-    : step === "regije" ? "Možeš više njih."
+    step === "regije" ? "Možeš više njih."
     : step === "broj" ? regionsPrice(regionIds, services).names.join(" + ")
     : step === "posveta" ? "Nije obavezno - pišemo je rukom."
     : null;
@@ -418,7 +422,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
         aria-modal="true"
         aria-labelledby="pk-flow-title"
         tabIndex={-1}
-        className={`pk-sheet relative flex h-full w-full flex-col overflow-hidden outline-none ${
+        className={`pk-sheet relative flex h-full w-full flex-col overflow-hidden text-left outline-none ${
           shown ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-4"
         }`}
       >
@@ -484,13 +488,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
             )}
             {step === "broj" && (
               <>
-                <SessionsPicker
-                  sessions={sessions}
-                  setSessions={setSessions}
-                  regionIds={regionIds}
-                  services={services}
-                  bonus={bonusLabel(bonusFor(version, tierForSessions(sessions), services, regionIds))}
-                />
+                <SessionsPicker sessions={sessions} setSessions={setSessions} />
                 <BonusTrack
                   version={version}
                   services={services}
@@ -610,8 +608,8 @@ function StepFor({ version, onPick }: { version: GiftVersion; onPick: (v: GiftVe
 
 function StepMode({ mode, her, onPick }: { mode: Mode; her: string; onPick: (m: Mode) => void }) {
   const cards: { m: Mode; Icon: typeof Coins; title: string; text: string; tag?: string }[] = [
-    { m: "iznos", Icon: Coins, title: "Iznos", text: `Ti biraš koliko, ${her} bira tretmane`, tag: "Najlakše" },
-    { m: "tretmani", Icon: Layers, title: "Regije i broj tretmana", text: "Ti biraš šta i koliko puta (2–8)" },
+    { m: "iznos", Icon: Coins, title: "Iznos", text: `${her === "ona" ? "Ona" : "On"} bira tretmane`, tag: "Najlakše" },
+    { m: "tretmani", Icon: Layers, title: "Regije i broj tretmana", text: "Ti biraš šta i koliko puta" },
   ];
   return (
     <div className="flex flex-col gap-2.5 pt-1">
@@ -629,9 +627,6 @@ function StepMode({ mode, her, onPick }: { mode: Mode; her: string; onPick: (m: 
           </span>
         </ChoiceCard>
       ))}
-      <p className="bm-card-in mt-2 flex items-center justify-center gap-1.5 font-poppins text-[13px] text-foreground/55" style={CARD_IN(2)}>
-        <Gift size={14} className="text-accent" /> Uz veći paketić ide i gratis tretman
-      </p>
     </div>
   );
 }
@@ -658,37 +653,9 @@ function sliderIdx(p: number): number {
 }
 
 /**
- * The free treatment the choice brings right now - a big glowing badge that
- * pops whenever it changes. Below the first step: what unlocks one.
- */
-/** The chip's text for a free treatment; null when there is none yet. */
-const bonusLabel = (b: Bonus | null) => (b ? bonusName(b) : null);
-
-function BonusChip({ label, hint }: { label: string | null; hint: string }) {
-  if (!label) {
-    return (
-      <p className="mt-3 flex h-9 items-center justify-center gap-1.5 font-poppins text-[13px] text-foreground/60">
-        <Gift size={15} className="text-accent" /> {hint}
-      </p>
-    );
-  }
-  return (
-    <div className="mt-3 flex justify-center">
-      <span
-        key={label}
-        className="pk-won glow-halo metal relative inline-flex h-9 items-center gap-2 rounded-full px-4 font-poppins text-[13px] font-bold uppercase tracking-wider"
-        style={{ "--glow": "var(--accent)" } as CSSProperties}
-      >
-        <Gift size={16} strokeWidth={2.2} /> + {label} gratis
-      </span>
-    </div>
-  );
-}
-
-/**
- * The amount: big number, the free treatment it brings, a slider over every
- * allowed sum with a glowing gift at each bonus step (tap one to jump there),
- * and what the sum is enough for.
+ * The amount: big number, a slider over every allowed sum with a glowing gift
+ * at each bonus step (tap one to jump there), and what the sum is enough for.
+ * The free treatment it brings is the track below (BonusTrack) and the footer.
  */
 function AmountPicker({ version, services, amount, setAmount }: {
   version: GiftVersion; services: GiftService[]; amount: number; setAmount: (a: number) => void;
@@ -712,12 +679,7 @@ function AmountPicker({ version, services, amount, setAmount }: {
         <span className="ml-1.5 font-poppins text-base text-foreground/55">RSD</span>
       </p>
 
-      <BonusChip
-        label={bonusFor(version, tier, services)?.label ?? null}
-        hint={`Od ${formatNumber(AMOUNT_TIERS[0].min)} RSD ide i gratis tretman`}
-      />
-
-      <div className="mt-3 flex items-end gap-2.5">
+      <div className="mt-2 flex items-end gap-2.5">
         <RoundButton label="Smanji iznos" disabled={idx === 0} onClick={() => step(-1)}>
           <Minus size={18} />
         </RoundButton>
@@ -821,7 +783,7 @@ function RegionPicker({ version, services, ids, setIds }: {
               </span>
             )}
             <span className="mt-1 block w-full truncate font-poppins text-[14px] font-medium text-foreground">{r.name}</span>
-            <span className="block font-poppins text-[11px] text-foreground/50 tabular-nums">{formatNumber(r.price)}</span>
+            <span className="block font-poppins text-[11px] text-foreground/50 tabular-nums">{formatNumber(r.price)} RSD</span>
           </button>
         );
       })}
@@ -829,11 +791,8 @@ function RegionPicker({ version, services, ids, setIds }: {
   );
 }
 
-/** Any count from 2 to 8, the free treatment it brings, and the price written out. */
-function SessionsPicker({ sessions, setSessions, regionIds, services, bonus }: {
-  sessions: number; setSessions: (n: number) => void; regionIds: string[]; services: GiftService[]; bonus: string | null;
-}) {
-  const { perSession } = regionsPrice(regionIds, services);
+/** Any count from 2 to 8 and one line on the full cycle; the bonus is the track below, the sum the footer. */
+function SessionsPicker({ sessions, setSessions }: { sessions: number; setSessions: (n: number) => void }) {
   return (
     <div className="pt-1 text-center">
       <div className="flex items-center justify-center gap-6">
@@ -845,12 +804,8 @@ function SessionsPicker({ sessions, setSessions, regionIds, services, bonus }: {
           <Plus size={22} />
         </RoundButton>
       </div>
-      <BonusChip label={bonus} hint={`Od ${PACKAGE_SIZES[0]} tretmana ide i gratis tretman`} />
-      <p className="mt-3 font-poppins text-[13px] text-foreground/55">
+      <p className="mt-4 font-poppins text-[13px] text-foreground/55">
         {sessions >= 6 ? "6–8 tretmana je ceo ciklus za telo ✓" : "Za trajan rezultat telu treba 6–8 tretmana"}
-      </p>
-      <p className="mt-1 font-poppins text-[13px] text-foreground/45 tabular-nums">
-        {formatNumber(perSession)} × {sessions} = <span className="text-foreground/80">{formatRsd(perSession * sessions)}</span>
       </p>
     </div>
   );
@@ -973,7 +928,7 @@ function StepDetails({ delivery, form, errors, setField }: {
     <div className="grid grid-cols-2 gap-x-2.5 gap-y-3 pt-1">
       <Input id="name" label="Tvoje ime i prezime" error={errors.name} autoComplete="name" maxLength={120} className="col-span-2" {...bind("name")} />
       <Input id="phone" label="Telefon" error={errors.phone} type="tel" inputMode="tel" autoComplete="tel" placeholder="06x xxx xxxx" maxLength={30} className="col-span-2" {...bind("phone")} />
-      <Input id="email" label="Email" hint="Tu ti šaljemo potvrdu i QR kod paketića." error={errors.email} type="email" inputMode="email" autoComplete="email" maxLength={200} className="col-span-2" {...bind("email")} />
+      <Input id="email" label="Email" hint="Tu stiže QR kod paketića." error={errors.email} type="email" inputMode="email" autoComplete="email" maxLength={200} className="col-span-2" {...bind("email")} />
       {delivery !== "studio" && (
         <>
           <Input id="address" label="Ulica i broj" error={errors.address} autoComplete="street-address" maxLength={200} className="col-span-2" {...bind("address")} />
@@ -1052,7 +1007,9 @@ function StepDedication({ dedication, setDedication, signer, setSigner, signerFe
         maxLength={DEDICATION_MAX}
         placeholder="Za moju omiljenu osobu - srećna Nova godina!"
       />
-      <p className="mt-1 text-right font-poppins text-[12px] text-foreground/40 tabular-nums">{dedication.length}/{DEDICATION_MAX}</p>
+      {dedication.length > DEDICATION_MAX - 40 && (
+        <p className="mt-1 text-right font-poppins text-[12px] text-foreground/40 tabular-nums">{dedication.length}/{DEDICATION_MAX}</p>
+      )}
 
     </div>
   );

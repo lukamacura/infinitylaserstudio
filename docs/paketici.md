@@ -22,6 +22,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 - Na prvom koraku porudžbine piše samo **Za nju / Za njega** (bez opisa mašne).
 - Na delu za zakazivanje (stranica poklona) **nema broja telefona**. Telefon je samo na porukama o grešci (nepostojeći ili otkazan kod).
 - Brojač „Samo 50 paketića · još X“ na /paketici ostaje (to je preostala zaliha, ne broj paketića).
+- Koraci porudžbine bez sitnog ponavljanja (17. 12. 2026): gratis tretman se vidi samo na traci 3 · 6 · 8 i u podnožju (bez zlatnog čipa), zbir samo u podnožju, greške u formi kratke („Upiši broj telefona.“), promena dostave briše stare greške.
 - Izbor regija u porudžbini: kartice sa slikama regija (iste kao u formi za zakazivanje), bez brzih predloga („Najčešće“) – izbačeni 17. 12. 2026.
 - Kad je gratis isti tretman kao paketić (npr. Nausnice + brada × 6, Celo lice × 8, muški Pazuh × 6), kupcu i njoj piše **„+ 1 tretman gratis“** (6 + 1), ne dva puta isto ime (`bonusName`, `repeat`). Studio (admin, mejl studiju, Telegram, beleška na terminu) i dalje vidi pravo ime tretmana.
 
@@ -30,6 +31,8 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 | Korak | Gde |
 |---|---|
 | Landing sa videom | `app/paketici/page.tsx`, `VslFrame.tsx` (YouTube, id i trajanje u `lib/paketici.ts`: `VSL_YOUTUBE_ID`, `VSL_MINUTES`) |
+| Kutija (drugi ekran, `#kutija`) | `page.tsx` + `BoxVideo.tsx`: snimak otvorene kutije `public/paketici/kutija.mp4` (720×1280 H.264, ide napred pa nazad da petlja nema skok, ~1,3 MB) i poster `kutija.webp` (prvi kadar). Učitava se tek kad se priđe ekranu, pauzira kad se ode. Ispod: „Ovo ona otvara“, šta je u kutiji, 3 koraka, isto dugme. Izvor je bio GIF od 253 MB – na sajt nikad GIF, samo video |
+| Dugmad → porudžbina | `LandingCta.tsx` (dugme + brojač, dva na strani) → `openOrder()` (`order.ts`) → `OrderSheet.tsx` (jedan `GiftFlow` za celu stranu, van centrirane kolone) |
 | Porudžbina po koracima | `app/paketici/GiftFlow.tsx`: za → nacin → (iznos \| regije → broj) → dostava → podaci → posveta → pregled → hvala |
 | Pregled („papir“) | `app/paketici/GiftSheet.tsx` |
 | Snimanje porudžbine | `app/api/paketici/route.ts` – cena se **ponovo računa iz baze** (`quoteGift`), cena iz pregledača se ne uzima |

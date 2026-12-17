@@ -3,18 +3,20 @@ import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Caveat } from "next/font/google";
-import { Snowflake } from "lucide-react";
+import { ChevronDown, Gift, ScanLine, Snowflake, Truck } from "lucide-react";
 import "./paketici.css";
 import Snow from "./Snow";
 import Garland from "./Garland";
 import Ornaments from "./Ornaments";
 import VslFrame from "./VslFrame";
 import LandingCta from "./LandingCta";
+import OrderSheet from "./OrderSheet";
+import BoxVideo from "./BoxVideo";
 import TrackView from "./TrackView";
 import Lights from "./Lights";
 import { SPARKLE } from "./GiftBox";
 import { loadGiftCatalog, loadGiftStock } from "@/lib/server/paketici";
-import { GIFT_LIMIT, VSL_MINUTES } from "@/lib/paketici";
+import { CARD_PAYMENTS_ON, GIFT_LIMIT, VSL_MINUTES } from "@/lib/paketici";
 import { OG_BASE } from "@/lib/seo";
 
 // Rendered on every request: the boxes left and the days to New Year are
@@ -64,12 +66,25 @@ function newYearCountdown(now = new Date()): string | null {
 /** Entrance delay for one piece of the first screen (`.pk-in*`, paketici.css). */
 const enter = (s: number) => ({ "--in": `${s}s` }) as CSSProperties;
 
+/** What's in the box - short labels under the clip of it. */
+const IN_THE_BOX = ["Vaučer za epilaciju", "Meda i slatkiši", "Tvoja posveta"];
+
+/** How buying one goes, in three short steps. */
+const HOW = [
+  { Icon: Gift, title: "Izabereš", text: "iznos ili tretmane" },
+  // "Plaćaš tek tada" holds only while the box is paid on delivery or pickup.
+  { Icon: Truck, title: "Stiže kutija", text: CARD_PAYMENTS_ON ? "na adresu ili u studiju" : "plaćaš tek tada" },
+  { Icon: ScanLine, title: "Ona skenira", text: "i zakaže termin" },
+];
+
 /**
- * One screen: headline, Branka's video (16:9), one button. The button opens
- * the order as steps (GiftFlow). The video is as wide as the column but never
- * taller than the screen leaves it, so everything is in view without scrolling.
- * Built for phones first: the headline breaks into a plain line and a big gold
- * line, and the pieces rise in one after another on load.
+ * First screen: headline, Branka's video (16:9), one button. The video is as
+ * wide as the column but never taller than the screen leaves it, so
+ * everything is in view without scrolling. Built for phones first: the
+ * headline breaks into a plain line and a big gold line, and the pieces rise
+ * in one after another on load. A hint at the bottom leads to the second
+ * screen: the box itself (a clip of it opened), what's in it, three steps and
+ * the button again. Every button opens the same order sheet (OrderSheet).
  */
 export default async function PaketiciPage() {
   const [catalog, stock] = await Promise.all([loadGiftCatalog(), loadGiftStock()]);
@@ -142,9 +157,65 @@ export default async function PaketiciPage() {
             </p>
           </div>
           <VslFrame />
-          <LandingCta catalog={catalog} initialStock={initialStock} />
+          <LandingCta initialStock={initialStock} />
+        </div>
+
+        {/* Leads to the box - only where the screen has room under the button. */}
+        <a
+          href="#kutija"
+          className="pk-in absolute inset-x-0 bottom-[max(0.9rem,env(safe-area-inset-bottom))] mx-auto flex w-max flex-col items-center gap-0.5 font-poppins text-[12px] font-medium text-foreground/55 transition-colors hover:text-accent [@media(max-height:779px)]:hidden"
+          style={enter(0.9)}
+        >
+          Šta je u kutiji?
+          <ChevronDown size={18} className="pk-nudge text-accent" />
+        </a>
+      </section>
+
+      {/* The box: the clip of it opened, what's in it, how it goes, the button again */}
+      <section id="kutija" className="relative scroll-mt-4 px-5 pt-12 pb-[max(3.5rem,env(safe-area-inset-bottom))] lg:pt-20 lg:pb-24">
+        <div className="pk-box-spot" aria-hidden="true" />
+        <div className="relative mx-auto grid max-w-5xl items-center justify-items-center gap-9 lg:grid-cols-[22rem_minmax(0,30rem)] lg:justify-center lg:justify-items-start lg:gap-16">
+          <BoxVideo className="pk-rise w-[min(74vw,20rem)] lg:w-[22rem]" />
+
+          <div className="pk-rise flex w-full max-w-md flex-col items-center text-center lg:max-w-lg lg:items-start lg:text-left">
+            <p className="inline-flex items-center gap-2 font-poppins text-[10.5px] font-semibold tracking-[0.28em] text-accent/80 lg:text-[12px]">
+              <span className="h-px w-6 bg-gradient-to-r from-transparent to-accent/70 lg:hidden" />
+              INFINITY PAKETIĆ
+              <span className="h-px w-6 bg-gradient-to-l from-transparent to-accent/70" />
+            </p>
+            <h2 className="mt-2 font-playfair text-[2.2rem] leading-[1.05] text-foreground sm:text-[2.6rem] lg:text-[3rem]">
+              Ovo ona <span className="metal-text pk-glow-text">otvara</span>
+            </h2>
+
+            <ul className="mt-4 flex flex-wrap justify-center gap-2 lg:justify-start">
+              {IN_THE_BOX.map((item) => (
+                <li key={item} className="rounded-full border border-accent/30 bg-accent/[0.07] px-3.5 py-1.5 font-poppins text-[13px] font-medium text-foreground/85">
+                  {item}
+                </li>
+              ))}
+            </ul>
+
+            <ol className="relative mt-8 grid w-full grid-cols-3 gap-2" aria-label="Kako ide">
+              {/* The thread between the three steps */}
+              <span className="absolute left-[16.7%] right-[16.7%] top-6 h-px bg-gradient-to-r from-accent/10 via-accent/45 to-accent/10" aria-hidden="true" />
+              {HOW.map(({ Icon, title, text }, i) => (
+                <li key={title} className="relative flex flex-col items-center text-center">
+                  <span className="relative flex h-12 w-12 items-center justify-center rounded-full border border-accent/45 bg-[#1E1017] text-accent shadow-[0_0_18px_rgba(217,180,111,0.22)]">
+                    <Icon size={20} strokeWidth={1.9} />
+                    <span className="metal absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full font-poppins text-[10.5px] font-bold">{i + 1}</span>
+                  </span>
+                  <span className="mt-2.5 font-poppins text-[14px] font-semibold leading-tight text-foreground">{title}</span>
+                  <span className="mt-0.5 font-poppins text-[12px] leading-snug text-foreground/55">{text}</span>
+                </li>
+              ))}
+            </ol>
+
+            <LandingCta initialStock={initialStock} enter={false} className="mt-9 lg:items-start" />
+          </div>
         </div>
       </section>
+
+      <OrderSheet catalog={catalog} />
     </main>
   );
 }
