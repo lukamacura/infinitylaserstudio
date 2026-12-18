@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Pause, Play } from "lucide-react";
+import { Gift, Pause, Play } from "lucide-react";
 import { SPARKLE } from "./GiftBox";
 
-/** The box, opened - also on the order's first step ("Za nju"). */
+/** The box, opened - on the landing (#kutija) and under the order's first step. */
 export const BOX_CLIP_SRC = "/paketici/kutija.mp4";
 /** Its first frame. */
 export const BOX_CLIP_POSTER = "/paketici/kutija.webp";
@@ -16,19 +16,29 @@ const SPARKLES = [
   { pos: "-right-2.5 bottom-16", size: 22, t: "2.7s", d: "1.6s" },
 ];
 
+/** Plays or pauses; a refused play (iOS Low Power Mode) leaves the poster and the button. */
+function sync(v: HTMLVideoElement, play: boolean) {
+  if (play) void v.play().catch(() => {});
+  else if (!v.paused) v.pause();
+}
+
 /**
  * The box itself, opened: a 9.5 s portrait clip (public/paketici/kutija.mp4,
  * 720×1280 H.264, ~1.3 MB) that plays forward and back, so the loop has no
- * jump. Below the first screen, so nothing of it loads with the page: the
- * file is fetched when the frame comes near the screen, plays while it is in
- * view and pauses when it leaves. The poster is its first frame. One button
- * in the corner pauses it; with reduced motion it waits for that button.
+ * jump. Nothing of it loads with the page: the file is fetched when the frame
+ * comes near the screen, plays while it is in view and pauses when it leaves.
+ * The poster is its first frame. One button in the corner pauses it; with
+ * reduced motion it waits for that button.
+ * `active`: false pauses it whatever it shows (the order sheet, closed but kept).
+ * `tag`: a small label in the top corner ("Paketić za nju").
  */
-export default function BoxVideo({ className = "" }: { className?: string }) {
+export default function BoxVideo({ className = "", active = true, tag }: { className?: string; active?: boolean; tag?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   /** Paused by hand (or reduced motion) - scrolling back does not restart it. */
   const held = useRef(false);
+  const inView = useRef(false);
+  const live = useRef(active);
 
   useEffect(() => {
     const v = ref.current;
@@ -39,18 +49,20 @@ export default function BoxVideo({ className = "" }: { className?: string }) {
     held.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) {
-          v.preload = "auto";
-          if (!held.current) v.play().catch(() => { /* Low Power Mode: the poster stays, the button plays it */ });
-        } else if (!v.paused) {
-          v.pause();
-        }
+        inView.current = e.isIntersecting;
+        if (e.isIntersecting) v.preload = "auto";
+        sync(v, live.current && inView.current && !held.current);
       },
       { rootMargin: "300px 0px" },
     );
     io.observe(v);
     return () => io.disconnect();
   }, []);
+
+  useEffect(() => {
+    live.current = active;
+    if (ref.current) sync(ref.current, active && inView.current && !held.current);
+  }, [active]);
 
   function toggle() {
     const v = ref.current;
@@ -100,6 +112,11 @@ export default function BoxVideo({ className = "" }: { className?: string }) {
         >
           <source src={BOX_CLIP_SRC} type="video/mp4" />
         </video>
+        {tag && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-2.5 py-1 font-poppins text-[11px] font-semibold text-white/95 backdrop-blur-sm">
+            <Gift size={12} className="text-accent" strokeWidth={2.2} /> {tag}
+          </span>
+        )}
         <button
           type="button"
           onClick={toggle}

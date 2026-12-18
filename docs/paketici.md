@@ -20,7 +20,7 @@ Novogodišnja kutija sa voucherom za lasersku epilaciju, ograničeno na 50 komad
 - **Nema stikera** na kutiji, samo posveta. Kolona `occasion` u bazi je obavezna, pa API uvek upisuje `'bez'`.
 - **Nema evra** pored iznosa u dinarima.
 - Na prvom koraku porudžbine piše samo **Za nju / Za njega** (bez opisa mašne).
-- Prvi korak (18. 12. 2026): dve visoke pločice jedna pored druge. **Za nju** pušta snimak njene kutije (isti kao na landingu), **Za njega** ostaje nacrtana kutija sa plavom mašnom – njegova kutija je druga, snimak bi obećao pogrešno.
+- Prvi korak (18. 12. 2026): kartice **Za nju / Za njega** jedna pored druge, a **ispod njih snimak kutije** u zlatnom okviru (`BoxVideo`, isti kao na landingu) sa oznakom „Paketić za nju“ – njegova kutija je druga. Snimak uzima visinu koja ostane na ekranu i igra samo dok je porudžbina otvorena.
 - Na delu za zakazivanje (stranica poklona) **nema broja telefona**. Telefon je samo na porukama o grešci (nepostojeći ili otkazan kod).
 - Brojač „Samo 50 paketića · još X“ na /paketici ostaje (to je preostala zaliha, ne broj paketića).
 - Koraci porudžbine bez sitnog ponavljanja (17. 12. 2026): gratis tretman se vidi samo na traci 3 · 6 · 8 i u podnožju (bez zlatnog čipa), zbir samo u podnožju, greške u formi kratke („Upiši broj telefona.“), promena dostave briše stare greške.

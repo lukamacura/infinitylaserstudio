@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import GiftBox from "./GiftBox";
 import GiftSheet from "./GiftSheet";
-import { BOX_CLIP_POSTER, BOX_CLIP_SRC } from "./BoxVideo";
+import BoxVideo from "./BoxVideo";
 import Garland from "./Garland";
 import Snow from "./Snow";
 import { announceStock } from "./stock";
@@ -591,79 +591,47 @@ function ChoiceCard({ on, onClick, i, children }: { on: boolean; onClick: () => 
 // ── Steps ─────────────────────────────────────────────────────────────────────
 
 /**
- * Two tall tiles side by side, so the box is seen before anything is asked
- * about it: "Za nju" plays the clip of her box opened (the landing's
- * #kutija), "Za njega" shows the drawn box with the blue ribbon - his box
- * is a different one, so her clip would promise the wrong thing.
- * `active`: the sheet is open - the clip plays only then.
+ * The two answers side by side, and under them the box itself: the clip of
+ * her box opened (the landing's #kutija), framed in gold, so the box is seen
+ * before anything is asked about it. It is tagged "Paketić za nju" - his box
+ * is a different one. `active`: the sheet is open - the clip plays only then.
+ * The clip takes the height the screen has left (at least 15rem; the step
+ * scrolls on the shortest screens).
  */
 function StepFor({ version, onPick, active }: { version: GiftVersion; onPick: (v: GiftVersion) => void; active: boolean }) {
   return (
-    <div className="grid grid-cols-2 gap-3 pt-1">
-      <ForTile on={version === "zenska"} onClick={() => onPick("zenska")} i={0} title="Za nju">
-        <BoxClip playing={active} />
-      </ForTile>
-      <ForTile on={version === "muska"} onClick={() => onPick("muska")} i={1} title="Za njega">
-        <span className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_50%_42%,rgba(134,168,220,0.16),transparent_62%)] pb-10">
-          <GiftBox uid="za-muska" ribbon="blue" className="w-[72%] max-w-[11rem]" />
-        </span>
-      </ForTile>
+    <div className="pt-1">
+      <div className="grid grid-cols-2 gap-3">
+        <ForCard on={version === "zenska"} onClick={() => onPick("zenska")} i={0} ribbon="gold" title="Za nju" />
+        <ForCard on={version === "muska"} onClick={() => onPick("muska")} i={1} ribbon="blue" title="Za njega" />
+      </div>
+      <div className="bm-card-in mt-7 flex justify-center" style={CARD_IN(2)}>
+        <BoxVideo active={active} tag="Paketić za nju" className="h-[clamp(15rem,calc(100svh-22rem),32rem)] w-auto" />
+      </div>
     </div>
   );
 }
 
-/** One of the two: a picture filling the tile, the name over its bottom edge. */
-function ForTile({ on, onClick, i, title, children }: { on: boolean; onClick: () => void; i: number; title: string; children: ReactNode }) {
+/** One answer: the drawn box in its ribbon, the name under it. */
+function ForCard({ on, onClick, i, ribbon, title }: {
+  on: boolean; onClick: () => void; i: number; ribbon: "gold" | "blue"; title: string;
+}) {
   return (
-    // The halo draws outside the box, so the clipping is on the inner frame.
     <button
       type="button"
       onClick={onClick}
       aria-pressed={on}
-      aria-label={title}
       style={{ ...CARD_IN(i), "--glow": "var(--accent)" } as CSSProperties}
-      className={`bm-card-in relative block aspect-[9/16] max-h-[64svh] w-full rounded-3xl transition-transform duration-150 cursor-pointer active:scale-[0.98] ${
-        on ? "glow-halo" : "glow-card"
+      className={`bm-card-in relative flex flex-col items-center rounded-3xl border px-3 pt-2.5 pb-3.5 transition-colors duration-150 cursor-pointer active:scale-[0.98] ${
+        on ? "glow-halo border-accent bg-accent/10" : "glow-card border-foreground/10 bg-foreground/[0.03] hover:border-accent/40"
       }`}
     >
-      <span className={`absolute inset-0 overflow-hidden rounded-3xl border bg-foreground/[0.03] transition-colors duration-150 ${
-        on ? "border-accent" : "border-foreground/10 hover:border-accent/40"
-      }`}>
-        {children}
-        <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pt-10 pb-3.5">
-          <span className="font-playfair text-[1.55rem] leading-none text-white">{title}</span>
-          <ChevronRight size={20} className={`shrink-0 ${on ? "text-accent" : "text-white/45"}`} />
-        </span>
+      <GiftBox uid={`za-${ribbon}`} ribbon={ribbon} still className="h-[70px] w-[70px]" />
+      <span className="mt-1 flex items-center gap-1 font-playfair text-[1.45rem] leading-tight text-foreground">
+        {title}
+        <ChevronRight size={18} className={on ? "text-accent" : "text-foreground/30"} />
       </span>
     </button>
-  );
-}
-
-/** Her box, opened - plays while the sheet is open, stays on its first frame under reduced motion. */
-function BoxClip({ playing }: { playing: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    // iOS autoplays only a muted video; React does not always write the attribute.
-    v.muted = true;
-    if (playing && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) void v.play().catch(() => { /* the poster stays */ });
-    else v.pause();
-  }, [playing]);
-  return (
-    <video
-      ref={ref}
-      className="absolute inset-0 h-full w-full object-cover"
-      poster={BOX_CLIP_POSTER}
-      muted
-      loop
-      playsInline
-      preload="auto"
-      disablePictureInPicture
-      aria-hidden="true"
-    >
-      <source src={BOX_CLIP_SRC} type="video/mp4" />
-    </video>
   );
 }
 
