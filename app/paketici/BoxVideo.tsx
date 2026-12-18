@@ -4,6 +4,11 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pause, Play } from "lucide-react";
 import { SPARKLE } from "./GiftBox";
 
+/** The box, opened - also on the order's first step ("Za nju"). */
+export const BOX_CLIP_SRC = "/paketici/kutija.mp4";
+/** Its first frame. */
+export const BOX_CLIP_POSTER = "/paketici/kutija.webp";
+
 /** Gold sparkles twinkling at the frame's corners (same as the VSL's). */
 const SPARKLES = [
   { pos: "-left-3 top-8", size: 20, t: "2.5s", d: "0.2s" },
@@ -82,7 +87,7 @@ export default function BoxVideo({ className = "" }: { className?: string }) {
         <video
           ref={ref}
           className="h-full w-full object-cover"
-          poster="/paketici/kutija.webp"
+          poster={BOX_CLIP_POSTER}
           muted
           loop
           playsInline
@@ -93,7 +98,7 @@ export default function BoxVideo({ className = "" }: { className?: string }) {
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
         >
-          <source src="/paketici/kutija.mp4" type="video/mp4" />
+          <source src={BOX_CLIP_SRC} type="video/mp4" />
         </video>
         <button
           type="button"

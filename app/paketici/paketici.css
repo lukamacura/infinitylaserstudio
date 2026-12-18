@@ -36,6 +36,18 @@
   .pk-vsl { --vsl-h: max(240px, calc(100svh - 460px)); }
 }
 
+/* From 620px of height the "Pogledaj paketić" pill sits under the button
+   (page.tsx); its ~50px come out of the video's budget, so the screen still
+   holds everything. On a phone the video is limited by the width anyway, so
+   it shrinks only on the shortest screens that show the pill. */
+@media (min-height: 620px) {
+  .pk-vsl { --vsl-h: max(170px, calc(100svh - 455px)); }
+}
+
+@media (min-width: 64rem) and (min-height: 620px) {
+  .pk-vsl { --vsl-h: max(240px, calc(100svh - 510px)); }
+}
+
 /* ── The first screen coming in ───────────────────────────────────────────────
    Logo, headline, video and button rise in one after another (`--in` is each
    one's delay, set in page.tsx / VslFrame / LandingCta). Short and early, so
@@ -175,13 +187,12 @@
   }
 }
 
-/* "Šta je u kutiji?" - the arrow under it bobs down now and then. */
+/* "Pogledaj paketić" - its arrow keeps bobbing down. */
 @keyframes pkNudge {
-  0%, 60%, 100% { transform: translateY(0); }
-  75% { transform: translateY(4px); }
-  88% { transform: translateY(-1px); }
+  0%, 100% { transform: translateY(-1.5px); }
+  50%      { transform: translateY(2.5px); }
 }
-.pk-nudge { animation: pkNudge 2.4s ease-in-out 1.6s infinite; }
+.pk-nudge { animation: pkNudge 1.3s ease-in-out infinite; }
 
 /* Rings spreading from the play button. */
 @keyframes pkPing {

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import GiftBox from "./GiftBox";
 import GiftSheet from "./GiftSheet";
+import { BOX_CLIP_POSTER, BOX_CLIP_SRC } from "./BoxVideo";
 import Garland from "./Garland";
 import Snow from "./Snow";
 import { announceStock } from "./stock";
@@ -469,7 +470,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
         <div ref={bodyRef} className="relative z-[1] min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
           {/* pt / pb: room for the chosen card's glow at the edges of the scroll area */}
           <div key={step} className={`mx-auto w-full max-w-xl px-4 pt-2 pb-6 pk-step-${dir}`}>
-            {step === "za" && <StepFor version={version} onPick={pickVersion} />}
+            {step === "za" && <StepFor version={version} onPick={pickVersion} active={open} />}
             {step === "nacin" && <StepMode mode={mode} her={her} onPick={pickMode} />}
             {step === "iznos" && (
               <>
@@ -488,7 +489,7 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
             )}
             {step === "broj" && (
               <>
-                <SessionsPicker sessions={sessions} setSessions={setSessions} />
+                <SessionsPicker sessions={sessions} setSessions={setSessions} names={regionsPrice(regionIds, services).names} />
                 <BonusTrack
                   version={version}
                   services={services}
@@ -589,20 +590,80 @@ function ChoiceCard({ on, onClick, i, children }: { on: boolean; onClick: () => 
 
 // ── Steps ─────────────────────────────────────────────────────────────────────
 
-function StepFor({ version, onPick }: { version: GiftVersion; onPick: (v: GiftVersion) => void }) {
-  const cards: { v: GiftVersion; title: string }[] = [
-    { v: "zenska", title: "Za nju" },
-    { v: "muska", title: "Za njega" },
-  ];
+/**
+ * Two tall tiles side by side, so the box is seen before anything is asked
+ * about it: "Za nju" plays the clip of her box opened (the landing's
+ * #kutija), "Za njega" shows the drawn box with the blue ribbon - his box
+ * is a different one, so her clip would promise the wrong thing.
+ * `active`: the sheet is open - the clip plays only then.
+ */
+function StepFor({ version, onPick, active }: { version: GiftVersion; onPick: (v: GiftVersion) => void; active: boolean }) {
   return (
-    <div className="flex flex-col gap-3 pt-1">
-      {cards.map((c, i) => (
-        <ChoiceCard key={c.v} on={version === c.v} onClick={() => onPick(c.v)} i={i}>
-          <GiftBox uid={`za-${c.v}`} ribbon={c.v === "zenska" ? "gold" : "blue"} still className="h-[84px] w-[84px] shrink-0" />
-          <span className="min-w-0 font-playfair text-[1.6rem] leading-tight text-foreground">{c.title}</span>
-        </ChoiceCard>
-      ))}
+    <div className="grid grid-cols-2 gap-3 pt-1">
+      <ForTile on={version === "zenska"} onClick={() => onPick("zenska")} i={0} title="Za nju">
+        <BoxClip playing={active} />
+      </ForTile>
+      <ForTile on={version === "muska"} onClick={() => onPick("muska")} i={1} title="Za njega">
+        <span className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_50%_42%,rgba(134,168,220,0.16),transparent_62%)] pb-10">
+          <GiftBox uid="za-muska" ribbon="blue" className="w-[72%] max-w-[11rem]" />
+        </span>
+      </ForTile>
     </div>
+  );
+}
+
+/** One of the two: a picture filling the tile, the name over its bottom edge. */
+function ForTile({ on, onClick, i, title, children }: { on: boolean; onClick: () => void; i: number; title: string; children: ReactNode }) {
+  return (
+    // The halo draws outside the box, so the clipping is on the inner frame.
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      aria-label={title}
+      style={{ ...CARD_IN(i), "--glow": "var(--accent)" } as CSSProperties}
+      className={`bm-card-in relative block aspect-[9/16] max-h-[64svh] w-full rounded-3xl transition-transform duration-150 cursor-pointer active:scale-[0.98] ${
+        on ? "glow-halo" : "glow-card"
+      }`}
+    >
+      <span className={`absolute inset-0 overflow-hidden rounded-3xl border bg-foreground/[0.03] transition-colors duration-150 ${
+        on ? "border-accent" : "border-foreground/10 hover:border-accent/40"
+      }`}>
+        {children}
+        <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pt-10 pb-3.5">
+          <span className="font-playfair text-[1.55rem] leading-none text-white">{title}</span>
+          <ChevronRight size={20} className={`shrink-0 ${on ? "text-accent" : "text-white/45"}`} />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** Her box, opened - plays while the sheet is open, stays on its first frame under reduced motion. */
+function BoxClip({ playing }: { playing: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    // iOS autoplays only a muted video; React does not always write the attribute.
+    v.muted = true;
+    if (playing && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) void v.play().catch(() => { /* the poster stays */ });
+    else v.pause();
+  }, [playing]);
+  return (
+    <video
+      ref={ref}
+      className="absolute inset-0 h-full w-full object-cover"
+      poster={BOX_CLIP_POSTER}
+      muted
+      loop
+      playsInline
+      preload="auto"
+      disablePictureInPicture
+      aria-hidden="true"
+    >
+      <source src={BOX_CLIP_SRC} type="video/mp4" />
+    </video>
   );
 }
 
@@ -791,8 +852,24 @@ function RegionPicker({ version, services, ids, setIds }: {
   );
 }
 
-/** Any count from 2 to 8 and one line on the full cycle; the bonus is the track below, the sum the footer. */
-function SessionsPicker({ sessions, setSessions }: { sessions: number; setSessions: (n: number) => void }) {
+/** Face treatments (Nausnice, Brada, 1/2 lica, Celo lice…) - the words the booking icons go by (components/booking/shared.tsx). */
+const isFaceRegion = (name: string) => /lice|lica|nausnice|brada/i.test(name);
+
+/**
+ * The studio's minimum for a lasting result - the body 6 treatments, the face
+ * 10. Always a single number, never a range (the owner's wording, 18. 12. 2026),
+ * and only for what was picked; ✓ once a body-only choice reaches it.
+ */
+function minimumLine(names: string[], sessions: number): string {
+  const face = names.some(isFaceRegion);
+  const body = names.some((n) => !isFaceRegion(n));
+  if (face && body) return "Minimalno 6 tretmana za telo, 10 za lice";
+  if (face) return "Minimalno 10 tretmana za lice";
+  return `Minimalno 6 tretmana za telo${sessions >= 6 ? " ✓" : ""}`;
+}
+
+/** Any count from 2 to 8 and the minimum for the picked regions; the bonus is the track below, the sum the footer. */
+function SessionsPicker({ sessions, setSessions, names }: { sessions: number; setSessions: (n: number) => void; names: string[] }) {
   return (
     <div className="pt-1 text-center">
       <div className="flex items-center justify-center gap-6">
@@ -805,7 +882,7 @@ function SessionsPicker({ sessions, setSessions }: { sessions: number; setSessio
         </RoundButton>
       </div>
       <p className="mt-4 font-poppins text-[13px] text-foreground/55">
-        {sessions >= 6 ? "6–8 tretmana je ceo ciklus za telo ✓" : "Za trajan rezultat telu treba 6–8 tretmana"}
+        {minimumLine(names, sessions)}
       </p>
     </div>
   );

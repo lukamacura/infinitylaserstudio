@@ -11,7 +11,7 @@ import Ornaments from "./Ornaments";
 import VslFrame from "./VslFrame";
 import LandingCta from "./LandingCta";
 import OrderSheet from "./OrderSheet";
-import BoxVideo from "./BoxVideo";
+import BoxVideo, { BOX_CLIP_POSTER } from "./BoxVideo";
 import TrackView from "./TrackView";
 import Lights from "./Lights";
 import { SPARKLE } from "./GiftBox";
@@ -160,14 +160,21 @@ export default async function PaketiciPage() {
           <LandingCta initialStock={initialStock} />
         </div>
 
-        {/* Leads to the box - only where the screen has room under the button. */}
+        {/* Leads down to the box: its picture in a pill and a bobbing arrow, under
+            the button. From 620px of height (an iPhone in Safari has ~660);
+            its room comes out of the video's budget (`.pk-vsl`, paketici.css). */}
         <a
           href="#kutija"
-          className="pk-in absolute inset-x-0 bottom-[max(0.9rem,env(safe-area-inset-bottom))] mx-auto flex w-max flex-col items-center gap-0.5 font-poppins text-[12px] font-medium text-foreground/55 transition-colors hover:text-accent [@media(max-height:779px)]:hidden"
+          className="pk-in relative mx-auto mt-1 flex shrink-0 items-center gap-2.5 rounded-full border border-accent/45 bg-[#1E1017]/85 py-1 pl-1 pr-3 font-poppins text-[13px] font-semibold text-foreground/90 shadow-[0_0_22px_rgba(217,180,111,0.25)] backdrop-blur-sm transition-colors hover:border-accent [@media(max-height:619px)]:hidden"
           style={enter(0.9)}
         >
-          Šta je u kutiji?
-          <ChevronDown size={18} className="pk-nudge text-accent" />
+          <span className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full ring-1 ring-accent/50">
+            <Image src={BOX_CLIP_POSTER} alt="" fill sizes="32px" className="object-cover object-[50%_42%]" />
+          </span>
+          Pogledaj paketić
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent/15 text-accent">
+            <ChevronDown size={16} strokeWidth={2.4} className="pk-nudge" />
+          </span>
         </a>
       </section>
 
