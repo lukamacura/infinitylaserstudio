@@ -3,13 +3,15 @@
 
 /**
  * Photos in /public/team, by lowercased first name ("dr " kept for the doctor,
- * so a plain "Ana" on staff doesn't get Dr Ana's photo). Anyone without one gets their initial.
+ * so plain "Ana" gets her own photo, not Dr Ana's). Anyone without one gets their initial.
  */
 const STAFF_PHOTOS: Record<string, string> = {
   "dr ana": "/team/ana.webp",
+  ana: "/team/ana_radnica.webp",
   branka: "/team/branka.webp",
   mila: "/team/mila.webp",
   tanja: "/team/tanja.webp",
+  tara: "/team/tara.webp",
 };
 
 /** Doctor titles, normalised to "dr" ("Dr Ana Kasap" → "dr ana", "Ana" → "ana"). */

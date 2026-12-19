@@ -26,6 +26,22 @@ const members: { name: string; role?: string; quote: string; bio: string; src: s
     accent: "#9E6769",
   },
   {
+    name: "Ana",
+    role: "Medicinska sestra",
+    quote: "Opusti se, ja brinem o ostalom.",
+    bio: "Ana svaki korak objasni unapred, radi polako i nežno i pazi da se osećaš opušteno od prvog minuta.",
+    src: "/team/ana_radnica.webp",
+    accent: "#DCA8A6",
+  },
+  {
+    name: "Tara",
+    role: "Student medicine",
+    quote: "Nijedno pitanje nije glupo - pitaj me sve.",
+    bio: "Tara ima vremena za svako tvoje pitanje, prati kako ti koža reaguje od tretmana do tretmana i pobrine se da uvek tačno znaš šta te očekuje.",
+    src: "/team/tara.webp",
+    accent: "#9E6769",
+  },
+  {
     name: "Branka",
     role: "Menadžer",
     quote: "Za mene je Infinity više od posla.",
