@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight, X,
   Clock, User, Mail, Phone, Calendar, CalendarPlus,
   PhoneCall, PhoneOff, AlertTriangle, StickyNote, HeartPulse, Tag, Package, Gift,
-  Plus, RotateCcw, Ban, Search, Users, Pencil, NotebookPen, CalendarClock, CheckCircle2, Zap,
+  Plus, RotateCcw, Ban, Search, Users, Pencil, NotebookPen, CalendarClock, CheckCircle2, Zap, Compass,
 } from "lucide-react";
 import { fetchAll, escapeLike } from "@/lib/fetchAll";
 import {
@@ -39,6 +39,7 @@ import { applyComboRules, computeReservationPrice, isGiftPromoCode, isGiftServic
 import { parseBundlePromo } from "@/lib/bundles";
 import { parseGiftPromo } from "@/lib/giftPromo";
 import AdminGiftBox from "@/components/AdminGiftBox";
+import { cleanAttribution, describeAttribution } from "@/lib/attribution";
 import { isComboService, isFullBody, isAllowedWithFullBody, EMAIL_REGEX } from "@/components/booking/shared";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -150,6 +151,8 @@ type ReservationFull = {
   laser: number;
   call_status: CallStatus;
   call_attempted_at: string | null;
+  /** Where the client first came from (lib/attribution.ts); missing before sql/attribution.sql. */
+  attribution?: Json | null;
   reservation_services: { services: ServiceRef | null }[];
 };
 
@@ -3308,6 +3311,22 @@ export default function AdminPage() {
                   </p>
                 </div>
               )}
+
+              {/* Where the client came from - only bookings made on the site carry it. */}
+              {(() => {
+                const source = describeAttribution(cleanAttribution(selected.attribution));
+                if (!source) return null;
+                return (
+                  <div className="flex items-start gap-2.5 px-1 font-poppins">
+                    <Compass size={14} className="text-foreground/45 shrink-0 mt-0.5" />
+                    <p className="text-xs text-foreground/60 leading-relaxed min-w-0 break-words">
+                      <span className="font-bold uppercase tracking-widest text-[10px] text-foreground/50 mr-1.5">Izvor</span>
+                      <span className="text-foreground/80 font-semibold">{source.source}</span>
+                      {source.detail && <span className="text-foreground/50"> · {source.detail}</span>}
+                    </p>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-3">
                 <label className="flex items-center gap-2 text-[10px] font-bold font-poppins text-foreground/50 uppercase tracking-widest px-1">

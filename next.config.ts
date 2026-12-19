@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { shortLinkRedirects } from "./lib/shortLinks";
 
 const PRIVATE_PAGES = ["/admin", "/kartoni", "/finances", "/stats", "/fnl"];
 
@@ -18,9 +19,13 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["framer-motion", "lucide-react"],
   },
-  // Obaveštenja na telefone se šalju iz /zajednica (uz poruku u Zajednici).
   async redirects() {
-    return [{ source: "/obavestenja", destination: "/zajednica", permanent: false }];
+    return [
+      // Obaveštenja na telefone se šalju iz /zajednica (uz poruku u Zajednici).
+      { source: "/obavestenja", destination: "/zajednica", permanent: false },
+      // /ig, /tt, /yt… → početna sa UTM oznakama (lib/shortLinks.ts, docs/utm.md).
+      ...shortLinkRedirects(),
+    ];
   },
   async headers() {
     return [

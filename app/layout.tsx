@@ -9,6 +9,8 @@ import SocialProofToast from "@/components/SocialProofToast";
 import InfyGate from "@/components/infy/InfyGate";
 import { OG_BASE } from "@/lib/seo";
 import { GOOGLE_ADS_ID } from "@/lib/googleAds";
+import { GA4_ID, GA4_SKIP_PATHS } from "@/lib/ga4";
+import FirstTouch from "@/components/FirstTouch";
 
 // Self-hosted cuts of the Google Fonts originals (app/fonts). Google splits
 // each weight into latin + latin-ext, so Serbian text (š/č/ć/ž/đ) cost two
@@ -77,6 +79,8 @@ const CLARITY_ID =
   process.env.NODE_ENV === "production" ? process.env.NEXT_PUBLIC_CLARITY_ID : undefined;
 // Production only, so a test booking on localhost is never a Google Ads conversion.
 const GADS_ID = process.env.NODE_ENV === "production" ? GOOGLE_ADS_ID : undefined;
+// One gtag.js serves both: Google Ads and GA4 (lib/ga4.ts).
+const GTAG_ID = GADS_ID ?? GA4_ID;
 
 
 export default function RootLayout({
@@ -103,7 +107,17 @@ export default function RootLayout({
               fbq('init', '924353527086297');
               fbq('track', 'PageView');
               ${CLARITY_ID ? `w.clarity=w.clarity||function(){(w.clarity.q=w.clarity.q||[]).push(arguments)};` : ""}
-              ${GADS_ID ? `w.dataLayer=w.dataLayer||[];w.gtag=function(){w.dataLayer.push(arguments)};gtag('js',new Date());gtag('config','${GADS_ID}');` : ""}
+              ${GTAG_ID ? `w.dataLayer=w.dataLayer||[];w.gtag=function(){w.dataLayer.push(arguments)};gtag('js',new Date());` : ""}
+              ${GADS_ID ? `gtag('config','${GADS_ID}');` : ""}
+              /* GA4's first page view goes into the queue now, with the address
+                 as it is now: gtag.js comes later, when the visitor may already
+                 be on another page - and the UTM tags would be gone. A gift
+                 box code (?poklon=) is taken out first. */
+              ${GA4_ID ? `if(!new RegExp('${GA4_SKIP_PATHS}').test(w.location.pathname)){
+                gtag('config','${GA4_ID}',{send_page_view:false});
+                var u=new URL(w.location.href);u.searchParams.delete('poklon');
+                gtag('event','page_view',{send_to:'${GA4_ID}',page_location:u.href,page_referrer:d.referrer});
+              }` : ""}
 
               /* A gift box's voucher (/poklon/<code>): its address is the key to
                  the box - it never goes to Meta, Clarity or Google. */
@@ -116,7 +130,7 @@ export default function RootLayout({
                 evts.forEach(function(e){w.removeEventListener(e,load)});
                 add('https://connect.facebook.net/en_US/fbevents.js');
                 ${CLARITY_ID ? `add('https://www.clarity.ms/tag/${CLARITY_ID}');` : ""}
-                ${GADS_ID ? `add('https://www.googletagmanager.com/gtag/js?id=${GADS_ID}');` : ""}
+                ${GTAG_ID ? `add('https://www.googletagmanager.com/gtag/js?id=${GTAG_ID}');` : ""}
               }
               evts.forEach(function(e){w.addEventListener(e,load,{once:true,passive:true})});
               function later(){setTimeout(load,5000)}
@@ -143,6 +157,7 @@ export default function RootLayout({
 {children}
         <FloatingBookingButton />
         <InfyGate />
+        <FirstTouch />
         <Analytics />
       </body>
     </html>

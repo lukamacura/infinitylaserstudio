@@ -38,6 +38,8 @@ import {
 import { fetchPriceRows, PriceBook } from "@/lib/prices";
 import { trackFunnel, type FunnelStage, type FunnelSource } from "@/lib/funnel";
 import { trackGoogleAdsBooking } from "@/lib/googleAds";
+import { trackGa4 } from "@/lib/ga4";
+import { readAttribution } from "@/lib/attribution";
 import { JOURNEY_STEPS } from "@/lib/journey";
 import { fetchPublicStaffDays, staffPhoto } from "@/lib/staff";
 import {
@@ -1931,6 +1933,8 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
     invalidateBusy(); // this booking just changed the calendar
     // Tells the email route which reservation this is (checked against the database).
     const bookingRefValue = reservationId.slice(-8).toUpperCase();
+    // The staff writing a caller in (/cekanje) are no visitors - no source, no analytics.
+    const byStaff = isAdminPath(window.location.pathname);
 
     fetch("/api/booking-confirm", {
       method: "POST",
@@ -1952,7 +1956,9 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
         promo_code:       promoForRecord ?? "redovna cena",
         bundle_sessions:  bundleActive ? bundleSize : null,
         bundle_code:      bundleActive ? promoForRecord : null,
-                booking_ref:      bookingRefValue,
+        booking_ref:      bookingRefValue,
+        /* Where the client first came from (lib/attribution.ts) - saved with the reservation. */
+        attribution:      byStaff ? undefined : readAttribution() ?? undefined,
         /* The email takes the studio from the saved reservation - these are informational. */
         location:         locationId,
         location_name:    studio.name,
@@ -1975,6 +1981,16 @@ export default function BookingModal({ isOpen, onClose, preselectedNames, presel
       },
       { value: usdValue, currency: "USD" },
     );
+    // GA4's key event for a booked term, at the same moment (lib/ga4.ts).
+    if (!byStaff) {
+      trackGa4("purchase", {
+        transaction_id: reservationId,
+        value: finalForSubmit,
+        currency: "RSD",
+        studio: locationId,
+        new_customer: !returningSubmit,
+      });
+    }
     // A session from an already-paid bundle is no new sale - the bundle
     // booking was the conversion. Same for a gift box: its order was the sale.
     if (!redeemActive && !voucherActive) {

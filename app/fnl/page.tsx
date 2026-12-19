@@ -5,15 +5,18 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import {
   Filter, AlertCircle, AlertTriangle, CheckCircle2, ArrowDown,
-  Users, CalendarCheck, Percent, RefreshCw, X, Globe, Search, Link2, History, MousePointerClick,
+  Users, CalendarCheck, Percent, RefreshCw, X, Globe, Search, Link2, History, MousePointerClick, Share2, Download,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { fetchAll } from "@/lib/fetchAll";
+import { cleanAttribution, describeAttribution } from "@/lib/attribution";
+import type { Json } from "@/lib/database.types";
 import { useAdminAuth } from "@/lib/adminAuth";
 import AdminLogin from "@/components/AdminLogin";
 import AdminHeader from "@/components/AdminHeader";
 import { useAdminLocation } from "@/lib/adminLocation";
 import { LOCATIONS, locationTheme, type LocationId } from "@/lib/locations";
-import { FUNNEL_STAGES, type FunnelStage } from "@/lib/funnel";
+import { FUNNEL_STAGES, ORGANIC_PREFIX, type FunnelStage } from "@/lib/funnel";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const RANGES = [
@@ -118,13 +121,19 @@ function groupSources(rows: SourceRow[], byLanding: boolean) {
   const site = tally();
   const before = tally();
   const other = { ...tally(), names: [] as string[] };
+  /** The short links in bios, descriptions and messages (lib/shortLinks.ts). */
+  const organic = { ...tally(), names: [] as string[] };
   const buttons = new Map<string, number>();
 
   for (const r of rows) {
     const u = r.utm.toLowerCase();
     // How the visit came in - from the landing, or (older visits) from what opened the form.
     const viaLink = r.entry ? r.entry === "link" : r.source === "link";
-    if (u && META_UTM.test(u)) {
+    if (u.startsWith(ORGANIC_PREFIX)) {
+      add(organic, r);
+      const name = u.slice(ORGANIC_PREFIX.length);
+      if (!organic.names.includes(name)) organic.names.push(name);
+    } else if (u && META_UTM.test(u)) {
       addAd(ad, r, viaLink);
       const n = byLanding ? r.landed : r.opened;
       if (/^(ig|insta)/.test(u)) ad.instagram += n;
@@ -145,7 +154,51 @@ function groupSources(rows: SourceRow[], byLanding: boolean) {
     }
   }
   const topButton = [...buttons.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
-  return { ad, google, link, site, before, other, topButton: topButton ? SOURCE_LABELS[topButton] ?? topButton : null };
+  return { ad, google, organic, link, site, before, other, topButton: topButton ? SOURCE_LABELS[topButton] ?? topButton : null };
+}
+
+// ── CSV: every term booked in the period, with where the client came from ───
+type ExportRow = {
+  id: string; created_at: string | null; date: string; start_time: string;
+  location: string; status: string; promo_code: string | null; attribution: Json | null;
+};
+
+const CSV_HEAD = [
+  "ref", "zakazano", "termin", "vreme", "studio", "status", "promo_kod", "izvor",
+  "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+  "gclid", "fbclid", "referrer", "landing", "prvi_dolazak",
+] as const;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const localStamp = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/**
+ * One cell. The tags come from links anyone can type, so a value that a
+ * spreadsheet would run as a formula (= + - @) gets a leading apostrophe.
+ */
+function csvCell(v: string): string {
+  const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[";\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Semicolons: Excel in Serbian splits on them, Google Sheets finds them by itself. */
+function reservationsCsv(rows: ExportRow[]): string {
+  const lines = rows.map((r) => {
+    const a = cleanAttribution(r.attribution) ?? {};
+    const cells = [
+      r.id.slice(-8).toUpperCase(), localStamp(r.created_at), r.date, r.start_time.slice(0, 5),
+      LOCATIONS.find((l) => l.id === r.location)?.name ?? r.location, r.status, r.promo_code ?? "",
+      describeAttribution(cleanAttribution(r.attribution))?.source ?? "",
+      a.utm_source ?? "", a.utm_medium ?? "", a.utm_campaign ?? "", a.utm_content ?? "", a.utm_term ?? "",
+      a.gclid ?? "", a.fbclid ?? "", a.referrer ?? "", a.landing ?? "", localStamp(a.at ?? null),
+    ];
+    return cells.map(csvCell).join(";");
+  });
+  return [CSV_HEAD.join(";"), ...lines].join("\r\n");
 }
 
 /** Phone screenshots of each step (public/fnl/<stage>.webp, 390×844 screens at 560px wide). */
@@ -168,6 +221,39 @@ export default function FunnelPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   /** Screenshot opened full size. */
   const [zoom, setZoom] = useState<Row | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  /** Terms booked in the period (by when they were booked), with their source - for comparing with GA4 and Meta. */
+  const downloadCsv = useCallback(async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const from = rangeStart(range).toISOString();
+      const rows = await fetchAll<ExportRow>((a, b) => {
+        let q = supabase
+          .from("reservations")
+          .select("id, created_at, date, start_time, location, status, promo_code, attribution")
+          .gte("created_at", from);
+        if (studio) q = q.eq("location", studio);
+        return q.order("created_at").order("id").range(a, b);
+      });
+      const blob = new Blob(["\uFEFF" + reservationsCsv(rows)], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `termini-izvor-${range === "today" ? "danas" : `${range}-dana`}${studio ? `-${studio}` : ""}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      console.error("[fnl] csv failed:", err);
+      // 42703 = no such column: sql/attribution.sql not applied yet.
+      setExportError((err as { code?: string } | null)?.code === "42703"
+        ? "Izvor termina još nije uključen u bazi (sql/attribution.sql nije pokrenut)."
+        : "CSV nije preuzet. Proverite internet i pokušajte ponovo.");
+    }
+    setExporting(false);
+  }, [range, studio]);
 
   /** Only the newest request may write - a slow one never overwrites a newer filter. */
   const loadSeq = useRef(0);
@@ -317,6 +403,17 @@ export default function FunnelPage() {
             >
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
             </button>
+            <button
+              type="button"
+              onClick={() => void downloadCsv()}
+              disabled={exporting}
+              aria-label="Preuzmi termine sa izvorom (CSV)"
+              title="Termini zakazani u ovom periodu, sa izvorom (CSV)"
+              className="h-11 sm:h-9 shrink-0 flex items-center justify-center gap-1.5 px-3 rounded-xl bg-foreground/3 text-foreground/60 hover:text-foreground text-[11px] md:text-xs font-bold font-poppins uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Download size={15} className={exporting ? "animate-pulse" : ""} />
+              CSV
+            </button>
           </div>
         </div>
       </div>
@@ -328,6 +425,13 @@ export default function FunnelPage() {
             <div className="flex items-center gap-3 p-4 rounded-2xl bg-red-400/10 border border-red-400/30 text-red-300 text-sm font-poppins">
               <AlertCircle size={18} className="shrink-0" />
               {loadError}
+            </div>
+          )}
+
+          {exportError && (
+            <div className="flex items-center gap-3 p-4 rounded-2xl bg-red-400/10 border border-red-400/30 text-red-300 text-sm font-poppins">
+              <AlertCircle size={18} className="shrink-0" />
+              {exportError}
             </div>
           )}
 
@@ -491,6 +595,11 @@ export default function FunnelPage() {
                     <li className="rounded-2xl bg-foreground/3">
                       <SourceLine icon={<GoogleAdsLogo />} label="Reklama (Google Ads)" detail="klik na Google oglas" t={g.google.all} byLanding={byLanding} />
                       <AdSplit ad={g.google} byLanding={byLanding} />
+                    </li>
+                  )}
+                  {show(g.organic) && (
+                    <li className="rounded-2xl bg-foreground/3">
+                      <SourceLine icon={<IconBadge Icon={Share2} />} label="Organske objave (bez reklame)" detail={g.organic.names.join(", ")} t={g.organic} byLanding={byLanding} />
                     </li>
                   )}
                   {show(g.link) && (

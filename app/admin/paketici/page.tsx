@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, Gift, Mail, PenLine, Phone, QrCode, RefreshCw, Search, Store, Truck, Wallet, X } from "lucide-react";
+import { AlertCircle, Check, Compass, Gift, Mail, PenLine, Phone, QrCode, RefreshCw, Search, Store, Truck, Wallet, X } from "lucide-react";
 import AdminHeader from "@/components/AdminHeader";
 import AdminLogin from "@/components/AdminLogin";
 import { useAdminAuth } from "@/lib/adminAuth";
@@ -9,6 +9,7 @@ import { useAdminLocation } from "@/lib/adminLocation";
 import { locationTheme } from "@/lib/locations";
 import { codeInQuery, fetchGiftOrders, giftLeft, updateGiftOrder, type GiftOrder, type GiftOrderChange } from "@/lib/giftOrders";
 import { GIFT_LIMIT, formatGiftCode, formatRsd, treatmentsWord } from "@/lib/paketici";
+import { cleanAttribution, describeAttribution } from "@/lib/attribution";
 
 const CARD = "bg-surface rounded-3xl border border-foreground/5 shadow-sm";
 const SECTION = "text-[10px] font-bold font-poppins text-foreground/50 uppercase tracking-[0.2em] mb-3 px-1";
@@ -324,6 +325,15 @@ function OrderCard({ o, busy, confirming, onChange, onCancel, onCancelBlur }: {
         <a href={`tel:${o.customer_phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1.5 hover:text-foreground">
           <Phone size={12} />{o.customer_phone}
         </a>
+        {/* Where the buyer first came from (lib/attribution.ts). */}
+        {(() => {
+          const source = describeAttribution(cleanAttribution(o.attribution));
+          return source && (
+            <span className="inline-flex items-center gap-1.5 min-w-0" title={source.detail || undefined}>
+              <Compass size={12} className="shrink-0" />{source.source}
+            </span>
+          );
+        })()}
         <span className="ml-auto flex items-center gap-4">
           {o.card_code && !cancelled && (
             <button type="button" onClick={() => onChange({ card_code: null })} disabled={busy} className="hover:text-foreground cursor-pointer">

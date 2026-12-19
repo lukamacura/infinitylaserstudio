@@ -7,6 +7,7 @@ Next.js 16 (App Router) + Supabase. Komentari u kodu su na engleskom; sav tekst 
 - **Paketići** (`/paketici`, `/poklon/KOD`, `/admin/paketici`, `gift_orders`, `poklon-` promo kodovi): `docs/paketici.md`
 - **Dva lasera / termini po laseru**: `docs/laser-2.md`
 - **Meta piksel događaji**: `docs/meta_events.md`
+- **Kratki linkovi (`/ig`, `/tt`…), GA4, izvor zakazivanja (`ils_attrib`, `attribution`)**: `docs/utm.md`
 
 ## Važno
 

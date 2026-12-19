@@ -33,6 +33,8 @@ import {
   lockBodyScroll, preloadRegionArt, unlockBodyScroll,
 } from "@/components/booking/shared";
 import { currentFbclid, paketicPurchaseData, paketicPurchaseEventId, trackPaketic } from "@/lib/metaPaketic";
+import { readAttribution } from "@/lib/attribution";
+import { trackGa4 } from "@/lib/ga4";
 import {
   AMOUNTS, AMOUNT_EXAMPLES, AMOUNT_TIERS, CARD_PAYMENTS_ON, DEFAULT_AMOUNT, DEFAULT_SESSIONS,
   FROM_NAME_MAX, MAX_SESSIONS, MIN_SESSIONS, MIN_TOTAL, PACKAGE_SIZES, VERSION_GENDER,
@@ -282,6 +284,8 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
           from_female: signerFemale,
           // The ad click, for the purchase's server event (fbc).
           fbclid: currentFbclid(),
+          // Where the buyer first came from - saved with the order.
+          attribution: readAttribution() ?? undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -296,6 +300,14 @@ export default function GiftFlow({ open, onClose, catalog }: { open: boolean; on
             paketicPurchaseData({ orderNo, total: data.total, version, mode: giftMode, delivery, payment }),
             { eventId: paketicPurchaseEventId(orderNo), capi: false },
           );
+          // GA4's key event for a box - never "purchase", that one is a booked term.
+          trackGa4("paketic_purchase", {
+            transaction_id: paketicPurchaseEventId(orderNo),
+            value: Number(data.total) || quote.total,
+            currency: "RSD",
+            gift_version: version,
+            gift_mode: giftMode,
+          });
         }
         setDone({
           code: typeof data.code === "string" && data.code ? data.code : null,

@@ -10,6 +10,7 @@ import { sendClientEmail } from "@/lib/email/send";
 import { giftEmailHtml, giftEmailSubject, giftEmailText, type GiftOrderEmail } from "@/lib/email/paketiciEmail";
 import { giftCardPng } from "@/lib/server/giftCard";
 import { notifyGiftOrder } from "@/lib/server/giftNotify";
+import { cleanAttribution } from "@/lib/attribution";
 import { PAKETIC_PARAMS, paketicPurchaseData, paketicPurchaseEventId } from "@/lib/metaPaketic";
 import {
   capiClientData, cleanFbclid, describeCapiResult, hashedBuyer, paketiciSourceUrl, sendCapiEvent,
@@ -176,6 +177,18 @@ export async function POST(req: NextRequest) {
   // sending take a second or two, and the order is already saved - a failed
   // email must not hold up the order or look like it failed.
   after(async () => {
+    // Where the buyer first came from (lib/attribution.ts). Without the column
+    // (sql/attribution.sql not run yet) it is only logged.
+    const attribution = cleanAttribution(b.attribution);
+    if (attribution && code) {
+      try {
+        const { error: attributionError } = await db.from("gift_orders").update({ attribution }).eq("code", code);
+        if (attributionError) console.error(`[paketici] attribution not saved for order ${orderNo}:`, attributionError.message);
+      } catch (err) {
+        console.error(`[paketici] attribution not saved for order ${orderNo}:`, err);
+      }
+    }
+
     // The gift ticket goes into the email itself, so its QR shows without
     // loading anything from the site. If it can't be drawn, the email still goes
     // out - with the QR from the site instead.

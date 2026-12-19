@@ -31,6 +31,7 @@ import {
   type BookingDiscount, type BookingEmailData,
 } from "@/lib/email/bookingEmail";
 import { cancelUrl } from "@/lib/cancelLink";
+import type { Attribution } from "@/lib/attribution";
 
 const REPLY_TO_DEFAULT = "ana.infinitystudio@gmail.com";
 
@@ -169,6 +170,8 @@ export type ConfirmInput = {
   withConsultation: boolean;
   /** false: only the admin group hears of it - the client gets no email. */
   emailClient?: boolean;
+  /** Where the client first came from (lib/attribution.ts), from the site's booking form. */
+  attribution?: Attribution | null;
 };
 
 /**
@@ -218,10 +221,26 @@ export async function confirmBooking(input: ConfirmInput): Promise<ConfirmResult
       return { ok: false, error: "not_found" };
     }
 
+    // Where the client first came from (lib/attribution.ts), saved once - a
+    // repeated request changes nothing. Without the column (sql/attribution.sql
+    // not run yet) it is only logged; it never holds up the email.
+    const saveAttribution = input.attribution
+      ? admin.from("reservations").update({ attribution: input.attribution })
+          .eq("id", row.id).is("attribution", null)
+          .then(
+            ({ error: saveError }) => {
+              if (saveError) console.error("[booking-confirm] attribution not saved:", saveError.message);
+            },
+            (err: unknown) => console.error("[booking-confirm] attribution not saved:", err),
+          )
+      : null;
     // Less than 24 h to go: free cancellation is already past. Asked of the
     // same function the cancel page asks (read only - p_confirm false), so the
     // email and the page always say the same. Unknown: the general rule is said.
-    const { data: cancelInfo } = await admin.rpc("client_cancel_reservation", { p_id: row.id, p_confirm: false });
+    const [{ data: cancelInfo }] = await Promise.all([
+      admin.rpc("client_cancel_reservation", { p_id: row.id, p_confirm: false }),
+      saveAttribution,
+    ]);
     const shortNotice = (cancelInfo as { late?: unknown } | null)?.late === true;
 
     // ── The email ────────────────────────────────────────────────────────────

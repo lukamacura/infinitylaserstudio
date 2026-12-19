@@ -54,17 +54,28 @@ const UTM_KEY = "ils_funnel_utm";
 const GOOGLE_CLICK_IDS = ["gclid", "gbraid", "wbraid"];
 
 /**
+ * utm_medium of an unpaid post or message (the short links /ig, /tt…, lib/shortLinks.ts).
+ * Such a visit is kept as "org-<source>", so /fnl never counts organic Instagram as the
+ * Meta ads (their utm_source can be "ig" or "instagram" as well, with utm_medium=paid_social).
+ */
+export const ORGANIC_MEDIUM = /^(social|social-network|social-media|sm|push)$/;
+export const ORGANIC_PREFIX = "org-";
+
+/**
  * Remembers where this visit came from, on landing - the form may be opened
  * pages later, after the ad's URL is gone. A Google Ads click id wins (it is
- * only ever on a paid click), then utm_source; a bare Facebook click id still
- * says "meta" (Meta adds it to organic links too). The first landing of the tab is kept.
+ * only ever on a paid click), then utm_source (organic ones as "org-<source>");
+ * a bare Facebook click id still says "meta" (Meta adds it to organic links too).
+ * The first landing of the tab is kept.
  */
 export function rememberVisitUtm() {
   try {
     if (sessionStorage.getItem(UTM_KEY) !== null) return;
     const params = new URLSearchParams(window.location.search);
+    const source = params.get("utm_source")?.trim().toLowerCase().slice(0, 50);
+    const organic = !!source && ORGANIC_MEDIUM.test(params.get("utm_medium")?.trim().toLowerCase() ?? "");
     const utm = (GOOGLE_CLICK_IDS.some((k) => params.has(k)) ? "google-ads" : "")
-      || params.get("utm_source")?.trim().toLowerCase().slice(0, 60)
+      || (source ? (organic ? ORGANIC_PREFIX + source : source) : "")
       || (params.has("fbclid") ? "meta" : "");
     sessionStorage.setItem(UTM_KEY, utm);
   } catch { /* storage blocked - simply not recorded */ }

@@ -142,6 +142,8 @@ export type Database = {
       }
       reservations: {
         Row: {
+          /** The client's first visit - lib/attribution.ts, sql/attribution.sql. */
+          attribution: Json | null
           call_attempted_at: string | null
           call_status: string
           client_cancelled_at: string | null
@@ -165,6 +167,7 @@ export type Database = {
           total_duration: number
         }
         Insert: {
+          attribution?: Json | null
           call_attempted_at?: string | null
           call_status?: string
           client_cancelled_at?: string | null
@@ -188,6 +191,7 @@ export type Database = {
           total_duration: number
         }
         Update: {
+          attribution?: Json | null
           call_attempted_at?: string | null
           call_status?: string
           client_cancelled_at?: string | null
@@ -446,6 +450,8 @@ export type Database = {
           delivery_note: string | null
           /** The printed card in the box (/k/<card>), bound while packing - sql/paketici_kartice.sql. */
           card_code: string | null
+          /** The buyer's first visit - lib/attribution.ts, sql/attribution.sql. */
+          attribution: Json | null
         }
         Insert: {
           version: string
@@ -462,6 +468,7 @@ export type Database = {
           status?: string
           paid?: boolean
           card_code?: string | null
+          attribution?: Json | null
         }
         Relationships: []
       }

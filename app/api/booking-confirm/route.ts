@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { confirmBooking, isPrice, readServices } from "@/lib/server/bookingConfirm";
+import { cleanAttribution } from "@/lib/attribution";
 
 /**
  * Sends the booking confirmation email through Resend and tells the admin
@@ -43,6 +44,7 @@ export async function POST(req: NextRequest) {
     services:         readServices(payload.services),
     totalPrice:       isPrice(payload.total_price) ? payload.total_price : null,
     withConsultation: payload.with_consultation === true,
+    attribution:      cleanAttribution(payload.attribution),
   });
   if (!result.ok) {
     return NextResponse.json(
